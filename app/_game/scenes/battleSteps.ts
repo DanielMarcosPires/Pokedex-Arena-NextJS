@@ -1,7 +1,20 @@
 import type { BattleStep } from "../battle/queue/TurnQueue";
-import { getArenaLayout, type BattleSide, type RenderedMoveEffect } from "../battle/BattleRenderer";
+import type { BattleSide, RenderedMoveEffect } from "../battle/BattleRenderer";
 import type { BattleCombatant } from "../battle/BattleStats";
 import type { BattleMove } from "../battle/BattleRules";
+import type { Point2D } from "../battle/Moves/MoveEffects";
+
+function getStepArenaLayout(width: number, height: number): {
+    playerPos: Point2D;
+    enemyPos: Point2D;
+} {
+    const hudHeight = 96;
+    const arenaHeight = height - hudHeight;
+    return {
+        playerPos: { x: 150, y: arenaHeight - 72 },
+        enemyPos: { x: width - 165, y: 126 },
+    };  
+}
 
 export interface AttackStepContext {
     getCombatant: (side: BattleSide) => BattleCombatant | undefined;
@@ -53,7 +66,7 @@ export function createAttackSteps(
                 if (!attacker || attacker.currentHp <= 0) return;
 
                 const canvas = document.querySelector("canvas");
-                const { playerPos, enemyPos } = getArenaLayout(
+                const { playerPos, enemyPos } = getStepArenaLayout(
                     canvas?.width ?? 800,
                     canvas?.height ?? 450
                 );

@@ -6,7 +6,7 @@ import {
     type Point2D,
 } from "./Moves/MoveEffects";
 import type { StatBoostTarget } from "./BattleRules";
-import { BattleCombatant } from "../scenes/BattleScene";
+import type { BattleCombatant, CanvasPokeballState } from "../scenes/BattleScene";
 
 export type BattleSide = "player" | "enemy";
 export type RendererPhase = "choosing" | "executing" | "switching" | "finished";
@@ -39,6 +39,8 @@ export interface BattleRenderState {
     activeEnemyIndex: number;
     player?: BattleCombatant;
     enemy?: BattleCombatant;
+    playerPokeballs?: CanvasPokeballState[];
+    enemyPokeballs?: CanvasPokeballState[];
     shake: Record<BattleSide, number>;
     attackTimer: Record<BattleSide, number>;
     activeMoveEffect: RenderedMoveEffect | null;
@@ -68,14 +70,88 @@ function getLungeOffset(
     return { x: wave * 28 * dirX, y: wave * 14 * dirY };
 }
 
+export function drawPartyPokeballsInBox(
+    ctx: CanvasRenderingContext2D,
+    states: CanvasPokeballState[],
+    startX: number,
+    centerY: number,
+    options?: { side?: "player" | "enemy"; radius?: number; gap?: number }
+): void {
+    const isEnemy = options?.side === "enemy";
+    const radius = options?.radius ?? 5;
+    const gap = options?.gap ?? 14;
+    const list = Array.from({ length: 6 }, (_, i) => states[i] ?? "empty");
+
+    ctx.save();
+
+    list.forEach((state, idx) => {
+        const cx = startX + idx * gap;
+        const isEmpty = state === "empty";
+        const isFainted = state === "fainted";
+        const isActive = state === "active";
+
+        const topColor = isEmpty
+            ? "#334155"
+            : isFainted
+              ? "#475569"
+              : isEnemy
+                ? "#fb7185"
+                : "#ef4444";
+
+        const strokeColor = isActive
+            ? isEnemy
+                ? "#fecdd3"
+                : "#bae6fd"
+            : isEmpty
+              ? "#334155"
+              : "#cbd5e1";
+
+        ctx.globalAlpha = isEmpty ? 0.35 : isFainted ? 0.45 : 1;
+
+        ctx.beginPath();
+        ctx.arc(cx, centerY, radius, Math.PI, 0, false);
+        ctx.closePath();
+        ctx.fillStyle = topColor;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(cx, centerY, radius, 0, Math.PI, false);
+        ctx.closePath();
+        ctx.fillStyle = isFainted ? "#1e293b" : "#0f172a";
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(cx, centerY, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = isActive ? 1.6 : 1.2;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(cx - radius + 1, centerY);
+        ctx.lineTo(cx + radius - 1, centerY);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(cx, centerY, Math.max(1.8, radius * 0.34), 0, Math.PI * 2);
+        ctx.fillStyle = isFainted ? "#64748b" : "#f8fafc";
+        ctx.fill();
+        ctx.stroke();
+    });
+
+    ctx.restore();
+}
+
 function drawHpBox(
+    ctx: CanvasRenderingContext2D,
     renderer: Engine["renderer"],
     x: number,
     y: number,
-    combatant: BattleCombatant
+    combatant: BattleCombatant,
+    side: BattleSide,
+    pokeballs?: CanvasPokeballState[]
 ): void {
     const boxW = 230;
-    const boxH = 56;
+    const boxH = 72;
     const ratio = Math.max(0, Math.min(1, combatant.currentHp / combatant.maxHp));
     const barColor = ratio > 0.5 ? "#22c55e" : ratio > 0.2 ? "#eab308" : "#ef4444";
 
@@ -86,24 +162,79 @@ function drawHpBox(
         y + 8,
         { color: "#f8fafc", font: "13px sans-serif" }
     );
-    renderer.drawRect(x + 10, y + 30, boxW - 20, 12, "#1e293b");
-    renderer.drawRect(x + 10, y + 30, (boxW - 20) * ratio, 12, barColor);
+    renderer.drawRect(x + 10, y + 28, boxW - 20, 12, "#1e293b");
+    renderer.drawRect(x + 10, y + 28, (boxW - 20) * ratio, 12, barColor);
+
+    if (pokeballs) {
+        drawPartyPokeballsInBox(ctx, pokeballs, x + 15, y + 56, {
+            side,
+            radius: 5,
+            gap: 14,
+        });
+    }
+}
+
+function isEarthquakeMove(moveName: string): boolean {
+    const slug = (moveName || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+    return (
+        slug.includes("earthquake") ||
+        slug.includes("magnitude") ||
+        slug.includes("quake")
+    );
+}
+
+function getScreenShakeOffset(activeMoveEffect: RenderedMoveEffect | null): Point2D {
+    if (!activeMoveEffect || !isEarthquakeMove(activeMoveEffect.moveName)) {
+        return { x: 0, y: 0 };
+    }
+
+    const duration = activeMoveEffect.duration > 0 ? activeMoveEffect.duration : 1;
+    const t = Math.max(0, Math.min(1, activeMoveEffect.elapsed / duration));
+    const envelope = Math.sin(t * Math.PI);
+
+    return {
+        x: Math.sin(t * 95) * 10 * envelope,
+        y: Math.cos(t * 80) * 6 * envelope,
+    };
 }
 
 export function renderBattleScene(
     ctx: CanvasRenderingContext2D,
     engine: Engine,
     assets: AssetLoader,
-    state: BattleRenderState
+    state: BattleRenderState,
+    playerPokeballs?: CanvasPokeballState[],
+    enemyPokeballs?: CanvasPokeballState[]
 ): void {
     const { renderer } = engine;
-    const { width, height, phase, statusMessage, player, enemy, shake, attackTimer, activeMoveEffect } = state;
+    const {
+        width,
+        height,
+        phase,
+        statusMessage,
+        player,
+        enemy,
+        shake,
+        attackTimer,
+        activeMoveEffect,
+    } = state;
     const { hudHeight, arenaHeight, playerPos, enemyPos } = getArenaLayout(width, height);
+
+    const resolvedPlayerPokeballs = playerPokeballs ?? state.playerPokeballs;
+    const resolvedEnemyPokeballs = enemyPokeballs ?? state.enemyPokeballs;
 
     const enemyShakeX = shake.enemy > 0 ? Math.sin(shake.enemy * 75) * 6 : 0;
     const playerShakeX = shake.player > 0 ? Math.sin(shake.player * 75) * 6 : 0;
     const playerLunge = getLungeOffset(attackTimer.player, 0.28, 1, -1);
     const enemyLunge = getLungeOffset(attackTimer.enemy, 0.28, -1, 1);
+    const screenShake = getScreenShakeOffset(activeMoveEffect);
+
+    ctx.save();
+    ctx.translate(screenShake.x, screenShake.y);
 
     renderer.clear(width, height, "#1e293b");
     renderer.drawRect(0, 0, width, arenaHeight, "#334155");
@@ -141,15 +272,26 @@ export function renderBattleScene(
             moveType: activeMoveEffect.moveType,
             moveCategory: activeMoveEffect.moveCategory,
             boostStat: activeMoveEffect.boostStat,
-            progress: activeMoveEffect.elapsed / activeMoveEffect.duration,
+            progress:
+                activeMoveEffect.duration > 0
+                    ? activeMoveEffect.elapsed / activeMoveEffect.duration
+                    : 1,
         });
     }
 
     if (enemy) {
-        drawHpBox(renderer, 24, 24, enemy);
+        drawHpBox(ctx, renderer, 24, 24, enemy, "enemy", resolvedEnemyPokeballs);
     }
     if (player) {
-        drawHpBox(renderer, width - 254, arenaHeight - 80, player);
+        drawHpBox(
+            ctx,
+            renderer,
+            width - 254,
+            arenaHeight - 96,
+            player,
+            "player",
+            resolvedPlayerPokeballs
+        );
     }
 
     renderer.drawText(statusMessage, 20, arenaHeight + 22, {
@@ -162,14 +304,14 @@ export function renderBattleScene(
             `Golpe selecionado: ${state.selectedMoveName} (Enter para atacar ou clique num slot para trocar)`,
             20,
             arenaHeight + 54,
-            { color: "#38bdf8", font: "13px sans-serif" }
+            { color: "#38bdf8", font: "16px sans-serif" }
         );
     } else if (phase === "switching") {
         renderer.drawText(
             "Selecione um Pokémon vivo nos seus 6 slots para continuar!",
             20,
             arenaHeight + 54,
-            { color: "#fbbf24", font: "13px sans-serif" }
+            { color: "#fbbf24", font: "16px sans-serif" }
         );
     }
 
@@ -181,4 +323,6 @@ export function renderBattleScene(
         sh: 24,
         scale: 3,
     });
+
+    ctx.restore();
 }

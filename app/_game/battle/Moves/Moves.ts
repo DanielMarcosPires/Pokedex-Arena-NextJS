@@ -1,15 +1,22 @@
 import { PokemonType, MoveCategory, StatBoostTarget } from "../BattleRules";
 
+export interface StatChangeConfig {
+    stat: StatBoostTarget;
+    stages: number;
+}
+
 export interface KnownMoveConfig {
     type: PokemonType;
     category: MoveCategory;
     power: number;
     accuracy: number;
+    priority?: number;
+    protectsSelf?: boolean;
     description: string;
-    selfBoost?: {
-        stat: StatBoostTarget;
-        stages: number;
-    };
+    selfBoost?: StatChangeConfig;
+    targetDebuff?: StatChangeConfig;
+    healRatio?: number;
+    recoilRatio?: number;
 }
 
 export const KNOWN_MOVE_STATS: Record<string, KnownMoveConfig> = {
@@ -18,6 +25,7 @@ export const KNOWN_MOVE_STATS: Record<string, KnownMoveConfig> = {
         category: "physical",
         power: 40,
         accuracy: 100,
+        priority: 0,
         description: "Investida física direta e confiável contra o alvo.",
     },
     scratch: {
@@ -25,6 +33,7 @@ export const KNOWN_MOVE_STATS: Record<string, KnownMoveConfig> = {
         category: "physical",
         power: 40,
         accuracy: 100,
+        priority: 0,
         description: "Arranha o oponente com garras afiadas.",
     },
     "quick-attack": {
@@ -32,13 +41,15 @@ export const KNOWN_MOVE_STATS: Record<string, KnownMoveConfig> = {
         category: "physical",
         power: 40,
         accuracy: 100,
-        description: "Ataque físico veloz com alta precisão.",
+        priority: 1,
+        description: "Ataque físico veloz com prioridade (+1) para tentar acertar primeiro.",
     },
     cut: {
         type: "normal",
         category: "physical",
         power: 50,
         accuracy: 95,
+        priority: 0,
         description: "Corte físico preciso com lâminas ou garras.",
     },
     bind: {
@@ -46,24 +57,82 @@ export const KNOWN_MOVE_STATS: Record<string, KnownMoveConfig> = {
         category: "physical",
         power: 35,
         accuracy: 85,
-        description: "Prende e aperta o alvo com força física.",
+        priority: 0,
+        description: "Prende o alvo com força física e reduz sua Speed (-1).",
+        targetDebuff: {
+            stat: "speed",
+            stages: 1,
+        },
     },
     slam: {
         type: "normal",
         category: "physical",
-        power: 60,
+        power: 65,
         accuracy: 85,
+        priority: 0,
         description: "Golpe físico pesado desferido contra o oponente.",
+    },
+    protect: {
+        type: "normal",
+        category: "status",
+        power: 0,
+        accuracy: 100,
+        priority: 4,
+        protectsSelf: true,
+        description: "Alta prioridade (+4): cria uma barreira que protege contra ataques no turno.",
+    },
+    detect: {
+        type: "fighting",
+        category: "status",
+        power: 0,
+        accuracy: 100,
+        priority: 4,
+        protectsSelf: true,
+        description: "Alta prioridade (+4): antecipa o golpe inimigo e evita o dano no turno.",
     },
     "swords-dance": {
         type: "normal",
         category: "status",
         power: 0,
         accuracy: 100,
+        priority: 0,
         description: "Dança frenética que aumenta muito o Attack do usuário (+2).",
         selfBoost: {
             stat: "attack",
             stages: 2,
+        },
+    },
+    agility: {
+        type: "psychic",
+        category: "status",
+        power: 0,
+        accuracy: 100,
+        priority: 0,
+        description: "Relaxa o corpo e aumenta muito a Speed do usuário (+2).",
+        selfBoost: {
+            stat: "speed",
+            stages: 2,
+        },
+    },
+    recover: {
+        type: "normal",
+        category: "status",
+        power: 0,
+        accuracy: 100,
+        priority: 0,
+        healRatio: 0.5,
+        description: "Restaura até 50% do HP máximo do usuário.",
+    },
+    growl: {
+        type: "normal",
+        category: "status",
+        power: 0,
+        accuracy: 100,
+        priority: 0,
+        description: "Rosna de forma intimidadora e reduz o Attack do alvo (-1).",
+        targetDebuff: {
+            stat: "attack",
+            stages: 1,
         },
     },
     "razor-wind": {
@@ -71,69 +140,79 @@ export const KNOWN_MOVE_STATS: Record<string, KnownMoveConfig> = {
         category: "physical",
         power: 80,
         accuracy: 100,
-        description: "Golpe físico de lâminas de vento; forte contra Planta e Inseto.",
+        priority: 0,
+        description: "Golpe físico de lâminas de vento; forte contra Planta, Inseto e Lutador.",
     },
     ember: {
         type: "fire",
         category: "special",
-        power: 40,
+        power: 45,
         accuracy: 100,
-        description: "Lança pequenas chamas; super efetivo contra Planta, Inseto e Aço.",
+        priority: 0,
+        description: "Lança brasas especiais; forte contra Planta, Inseto e Aço.",
     },
     flamethrower: {
         type: "fire",
         category: "special",
         power: 90,
         accuracy: 100,
-        description: "Rajada intensa de fogo; forte contra Planta, Inseto e Aço.",
+        priority: 0,
+        description: "Rajada intensa de fogo especial; forte contra Planta, Inseto e Aço.",
     },
     "fire-punch": {
         type: "fire",
         category: "physical",
         power: 75,
         accuracy: 100,
-        description: "Soco envolto em chamas; forte contra Planta, Inseto e Aço.",
+        priority: 0,
+        description: "Soco físico envolto em chamas; forte contra Planta, Inseto e Aço.",
     },
     "ice-punch": {
-        type: "normal",
+        type: "ice",
         category: "physical",
         power: 75,
         accuracy: 100,
-        description: "Soco congelante com força física (sem tipo Gelo no mapa atual).",
+        priority: 0,
+        description: "Soco físico congelante com impacto gélido.",
     },
     "thunder-punch": {
         type: "electric",
         category: "physical",
         power: 75,
         accuracy: 100,
-        description: "Soco carregado de eletricidade; forte contra Água e Voador.",
+        priority: 0,
+        description: "Soco físico carregado de eletricidade; forte contra Água e Voador.",
     },
     "vine-whip": {
         type: "grass",
         category: "physical",
         power: 45,
         accuracy: 100,
-        description: "Açoita o alvo com cipós; super efetivo contra Água e Terra.",
+        priority: 0,
+        description: "Açoita o alvo com cipós; forte contra Água e Terra.",
     },
     "water-gun": {
         type: "water",
         category: "special",
         power: 45,
         accuracy: 100,
-        description: "Dispara um jato de água; super efetivo contra Fogo e Terra.",
+        priority: 0,
+        description: "Dispara um jato de água especial; forte contra Fogo e Terra.",
     },
     thunderbolt: {
         type: "electric",
         category: "special",
         power: 90,
         accuracy: 100,
-        description: "Descarga elétrica potente; forte contra Água e Voador, nulo em Terra.",
+        priority: 0,
+        description: "Descarga elétrica especial potente; forte contra Água e Voador.",
     },
     "iron-tail": {
         type: "steel",
         category: "physical",
         power: 75,
-        accuracy: 75,
-        description: "Golpeia com uma cauda metálica; forte contra Planta e Inseto.",
+        accuracy: 80,
+        priority: 0,
+        description: "Golpeia com uma cauda metálica; forte contra Gelo, Pedra e Fada.",
     },
 };

@@ -11,9 +11,90 @@ export type { BattleMove, MoveCategory, PokemonType, StatBoostTarget };
 
 export interface AttackResult {
     hit: boolean;
+    blockedByProtect?: boolean;
     damage: number;
     effectiveness: number;
     boostedStat?: StatBoostTarget;
+    debuffedStat?: StatBoostTarget;
+    healedAmount?: number;
+    recoilDamage?: number;
+}
+
+export interface ProtectionTracker {
+    consecutiveUses: number;
+    protectedThisTurn: boolean;
+}
+
+export interface ResolveAttackOptions {
+    rng?: () => number;
+    defenderProtected?: boolean;
+}
+
+export function createProtectionTracker(): ProtectionTracker {
+    return {
+        consecutiveUses: 0,
+        protectedThisTurn: false,
+    };
+}
+
+export function getProtectSuccessChance(consecutiveUses: number): number {
+    // Regra clássica: 1º uso seguido = 100%, 2º = 50%, 3º = 25%...
+    const chance = 100 / Math.pow(2, Math.max(0, consecutiveUses));
+    return Math.max(1, Math.min(100, chance));
+}
+
+export function clearTurnProtection(tracker: ProtectionTracker): void {
+    tracker.protectedThisTurn = false;
+}
+
+export function registerMoveForProtection(
+    tracker: ProtectionTracker,
+    moveName: string,
+    rng: () => number = Math.random
+): { isProtectMove: boolean; succeeded: boolean } {
+    const slug = (moveName || "").trim().toLowerCase();
+    const isProtectMove = slug === "protect" || slug === "detect";
+
+    if (!isProtectMove) {
+        tracker.consecutiveUses = 0;
+        tracker.protectedThisTurn = false;
+        return { isProtectMove: false, succeeded: false };
+    }
+
+    const chance = getProtectSuccessChance(tracker.consecutiveUses);
+    const succeeded = rollAccuracy(chance, rng);
+
+    if (succeeded) {
+        tracker.consecutiveUses += 1;
+        tracker.protectedThisTurn = true;
+    } else {
+        tracker.consecutiveUses = 0;
+        tracker.protectedThisTurn = false;
+    }
+
+    return { isProtectMove: true, succeeded };
+}
+
+export function getMovePriority(move?: Partial<BattleMove> & { priority?: number }): number {
+    return typeof move?.priority === "number" ? move.priority : 0;
+}
+
+export function getMoveTurnOrder(
+    player: BattleCombatant,
+    enemy: BattleCombatant,
+    playerMove?: Partial<BattleMove> & { priority?: number },
+    enemyMove?: Partial<BattleMove> & { priority?: number }
+): { first: "player" | "enemy"; second: "player" | "enemy" } {
+    const playerPriority = getMovePriority(playerMove);
+    const enemyPriority = getMovePriority(enemyMove);
+
+    if (playerPriority !== enemyPriority) {
+        return playerPriority > enemyPriority
+            ? { first: "player", second: "enemy" }
+            : { first: "enemy", second: "player" };
+    }
+
+    return getTurnOrder(player, enemy);
 }
 
 export function getTurnOrder(
@@ -56,12 +137,27 @@ export function resolveAttack(
     attacker: BattleCombatant,
     defender: BattleCombatant,
     move: BattleMove,
-    rng: () => number = Math.random
+    rngOrOptions: (() => number) | ResolveAttackOptions = Math.random
 ): AttackResult {
+    const rng =
+        typeof rngOrOptions === "function"
+            ? rngOrOptions
+            : (rngOrOptions.rng ?? Math.random);
+    const defenderProtected =
+        typeof rngOrOptions === "function"
+            ? false
+            : Boolean(rngOrOptions.defenderProtected);
+
     const hit = rollAccuracy(move.accuracy, rng);
     if (!hit) {
         return { hit: false, damage: 0, effectiveness: 1 };
     }
+
+    const moveWithExtras = move as BattleMove & {
+        targetDebuff?: { stat: StatBoostTarget; stages: number };
+        healRatio?: number;
+        recoilRatio?: number;
+    };
 
     if (move.category === "status" && move.selfBoost) {
         const { stat, stages } = move.selfBoost;
@@ -74,6 +170,17 @@ export function resolveAttack(
             damage: 0,
             effectiveness: 1,
             boostedStat: stat,
+        };
+    }
+
+    const isOffensiveOrDebuff =
+        move.category !== "status" || Boolean(moveWithExtras.targetDebuff);
+    if (defenderProtected && isOffensiveOrDebuff) {
+        return {
+            hit: true,
+            blockedByProtect: true,
+            damage: 0,
+            effectiveness: 1,
         };
     }
 
