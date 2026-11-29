@@ -12,7 +12,6 @@ export default function Header() {
     primaryType: types[0],
     secondaryType: types[1],
   });
-  console.log(pokemon)
   return (
     <header
       className={`text-2xl flex items-center justify-between shadow-lg z-10 px-8 transition-colors duration-500 ${cardClassName}`}

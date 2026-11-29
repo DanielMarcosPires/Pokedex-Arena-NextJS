@@ -525,13 +525,13 @@ export function GameCanvas() {
         return (
             <div className="mx-auto w-full max-w-6xl space-y-3 px-2">
                 <div className="flex justify-end">
-                    <button
+                    {/* <button
                         type="button"
                         onClick={() => setMode("tower")}
                         className="rounded border border-amber-400/60 bg-amber-500/20 px-4 py-1.5 text-sm font-bold text-amber-200 transition hover:bg-amber-500/30"
                     >
                         Entrar no Modo Torre (2 Jogadores)
-                    </button>
+                    </button> */}
                 </div>
 
                 <TeamBuilderPanel

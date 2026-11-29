@@ -9,22 +9,33 @@ export const SPRITE_SHEET_PATH = "/MoveEffects_sprite.png";
 
 let cachedSheet: HTMLImageElement | null = null;
 let sheetLoading = false;
+let sheetFailed = false;
 const frameCanvasCache = new Map<string, HTMLCanvasElement>();
+
+export function resetSpriteSheetCache(): void {
+    cachedSheet = null;
+    sheetLoading = false;
+    sheetFailed = false;
+    frameCanvasCache.clear();
+}
 
 export function ensureSpriteSheet(): HTMLImageElement | null {
     if (typeof window === "undefined") return null;
+    if (sheetFailed) return null;
     if (cachedSheet?.complete && cachedSheet.naturalWidth > 0) return cachedSheet;
 
     if (!cachedSheet && !sheetLoading) {
         sheetLoading = true;
         const img = new Image();
-        img.src = SPRITE_SHEET_PATH;
+        img.src = encodeURI(SPRITE_SHEET_PATH);
         img.onload = () => {
             cachedSheet = img;
+            sheetFailed = false;
             frameCanvasCache.clear();
             sheetLoading = false;
         };
         img.onerror = () => {
+            sheetFailed = true;
             sheetLoading = false;
         };
     }

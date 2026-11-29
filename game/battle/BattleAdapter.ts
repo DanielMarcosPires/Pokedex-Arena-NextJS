@@ -85,7 +85,7 @@ function extractMoveDescription(data: any): string {
 }
 
 async function resolveMoveConfig(move: PokemonMoveSummary): Promise<KnownMoveConfig> {
-    const slug = move.name.toLowerCase().replace(/\s+/g, "-");
+    const slug = move.name.trim().toLowerCase().replace(/\s+/g, "-");
 
     if (KNOWN_MOVE_STATS[slug]) {
         return KNOWN_MOVE_STATS[slug];
@@ -98,12 +98,13 @@ async function resolveMoveConfig(move: PokemonMoveSummary): Promise<KnownMoveCon
     try {
         const data = await getMoveInfo(slug);
         const category = mapDamageClass(data?.damage_class?.name);
+        const apiPower = typeof data?.power === "number" ? data.power : 0;
 
         const config: KnownMoveConfig = {
             type: normalizePokemonType(data?.type?.name),
             category,
-            power: category === "status" ? 0 : Number(data?.power ?? 50),
-            accuracy: Number(data?.accuracy ?? 100),
+            power: category === "status" ? 0 : apiPower,
+            accuracy: typeof data?.accuracy === "number" ? data.accuracy : 100,
             description: extractMoveDescription(data),
         };
 
@@ -112,10 +113,10 @@ async function resolveMoveConfig(move: PokemonMoveSummary): Promise<KnownMoveCon
     } catch {
         const fallback: KnownMoveConfig = {
             type: "normal",
-            category: "physical",
-            power: 50,
-            accuracy: 95,
-            description: "Ataque direto contra o oponente.",
+            category: "status",
+            power: 0,
+            accuracy: 100,
+            description: "Golpe sem dados adicionais disponíveis.",
         };
         pokeApiMoveCache.set(slug, fallback);
         return fallback;
@@ -137,11 +138,16 @@ async function adaptMoves(moves: PokemonMoveSummary[]): Promise<BattleMove[]> {
                 name: formatMoveLabel(move.name),
                 type: config.type,
                 category: config.category,
-                power: config.power,
+                power: config.category === "status" ? 0 : config.power,
                 accuracy: config.accuracy,
                 description: config.description,
+                priority: config.priority,
+                protectsSelf: config.protectsSelf,
                 selfBoost: config.selfBoost,
-            };
+                targetDebuff: config.targetDebuff,
+                healRatio: config.healRatio,
+                recoilRatio: config.recoilRatio,
+            } as BattleMove;
         })
     );
 }
@@ -193,9 +199,6 @@ export async function toBattleCombatant(
             .filter(Boolean)
         : ["normal"];
 
-
-    
-
     const rawId = String(pokemon?.id ?? pokemon?.serialId ?? "").trim();
     const numericId = /^\d+$/.test(rawId) ? rawId : "";
 
@@ -211,7 +214,6 @@ export async function toBattleCombatant(
         ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${numericId}.png`
         : "";
 
-    // Se quiser AMBOS com sprite clássico:
     const playerCandidates: unknown[] = [
         classicBackUrl,
         classicFrontUrl,
@@ -226,8 +228,6 @@ export async function toBattleCombatant(
         officialArtworkUrl,
         pokemon?.spriteUrl,
     ];
-
-    // Se quiser AMBOS com official-artwork grande, basta pôr officialArtworkUrl primeiro nos dois arrays!
 
     const candidates = side === "player" ? playerCandidates : enemyCandidates;
 

@@ -22,6 +22,5 @@ export async function ObjectPokemon() {
     names.map((name) => getPokemonInfo(name))
   );
 
-  console.log(pokemons[0])
   return pokemons.map((pokemon: PokeApiPokemonResponse) => new Pokemon(pokemon));
 }

@@ -15,7 +15,6 @@ export async function Pokemon() {
   const pokemon = pokemons[randomPokemon];
   const types = pokemon.types;
 
-  console.log(pokemon.stats)
 
 
   const name = pokemon.name.charAt(0).toUpperCase() + pokemon.name.slice(1)

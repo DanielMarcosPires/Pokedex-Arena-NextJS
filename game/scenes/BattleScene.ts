@@ -22,11 +22,36 @@ import { createAttackSteps, createReturnToChoosingStep } from "./battleSteps";
 import { resolveFaintOutcome, toPartySummary } from "./battleParty";
 import { readChoosingInput } from "./emitBattleState/battleInput";
 import { BattleSide, renderBattleScene, RenderedMoveEffect } from "../battle/BattleRenderer";
+import { BattleMusicController } from "../battle/BattleMusic";
+import { renderBattleVignette } from "../battle/BattleIntroVignette";
+import { renderBattleVictoryVignette } from "../battle/BattleVictoryVignette";
 
 type BattlePhase = "choosing" | "executing" | "switching" | "finished";
 export type CanvasPokeballState = "available" | "active" | "fainted" | "empty";
 
 const MAX_PARTY_SLOTS = 6;
+const INTRO_VIGNETTE_DURATION = 5; // 00:05 até abrir a vinheta
+
+// Ajuste loopStart (e loopEnd, se quiser) com o ponto exato do áudio em segundos
+const BATTLE_1V1_MUSIC = {
+    src: "/audio/Battle_1v1.m4a",
+    volume: 0.50,
+    startAt: 0,
+    loopStart: 11,     // 00:11 em segundos
+    loopEnd: 175,    // 02:55 em segundos
+};
+const BATTLE_2V2_MUSIC = {
+    src: "/audio/Battle_2v2.m4a",
+    volume: 0.35,
+    loopStart: 13,
+    loopEnd: 102,
+};
+const VICTORY_MUSIC = {
+    src: "/audio/Trainer Victory.m4a",
+    volume: 0.15,
+    loopStart: 0,
+    loopEnd: undefined as number | undefined,
+};
 
 const DEFAULT_MOVE: BattleMove = {
     id: "tackle",
@@ -50,12 +75,25 @@ function buildPokeballSlots(
     });
 }
 
+function getLeaderArtworkSrc(leader?: BattleCombatant): string {
+    if (!leader) return "";
+    const anyLeader = leader as BattleCombatant & { id?: string | number; serialId?: string | number };
+    const rawId = String(anyLeader.id ?? anyLeader.serialId ?? "").trim();
+    if (/^\d+$/.test(rawId)) {
+        return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${rawId}.png`;
+    }
+    return leader.spriteUrl || "";
+}
+
 export class BattleScene implements Scene {
     private engine: Engine;
+    private music = new BattleMusicController();
     private assets = new AssetLoader();
     private turnQueue = new TurnQueue();
     private readonly initialPlayerParty: BattleCombatant[];
     private readonly initialEnemyParty: BattleCombatant[];
+    private readonly playerLabel: string;
+    private readonly enemyLabel: string;
     private playerParty: BattleCombatant[] = [];
     private enemyParty: BattleCombatant[] = [];
     private activePlayerIndex = 0;
@@ -70,15 +108,21 @@ export class BattleScene implements Scene {
     private phase: BattlePhase = "choosing";
     private selectedMoveIndex = 0;
     private statusMessage = "Escolhe um golpe!";
+    private introTimer = 0;
+    private victoryElapsed = 0;
+    private winnerSide: "player" | "enemy" | null = null;
 
     constructor(
         engine: Engine,
         playerParty: BattleCombatant | BattleCombatant[],
-        enemyParty: BattleCombatant | BattleCombatant[]
+        enemyParty: BattleCombatant | BattleCombatant[],
+        options?: { playerName?: string; enemyName?: string }
     ) {
         this.engine = engine;
         this.initialPlayerParty = cloneParty(Array.isArray(playerParty) ? playerParty : [playerParty]);
         this.initialEnemyParty = cloneParty(Array.isArray(enemyParty) ? enemyParty : [enemyParty]);
+        this.playerLabel = options?.playerName?.trim() || "Jogador";
+        this.enemyLabel = options?.enemyName?.trim() || "Oponente";
     }
 
     private get player(): BattleCombatant {
@@ -89,27 +133,47 @@ export class BattleScene implements Scene {
         return this.enemyParty[this.activeEnemyIndex] ?? this.enemyParty[0];
     }
 
+    private startBattleMusic(): void {
+        this.music.playLoop(BATTLE_1V1_MUSIC.src, {
+            volume: BATTLE_1V1_MUSIC.volume,
+            startAt: BATTLE_1V1_MUSIC.startAt,
+            loopStart: BATTLE_1V1_MUSIC.loopStart,
+            loopEnd: BATTLE_1V1_MUSIC.loopEnd,
+        });
+    }
+
     async init(): Promise<void> {
         this.resetBattleState();
+        this.startBattleMusic();
+
+        const playerLeaderSrc = getLeaderArtworkSrc(this.playerParty[0]) || this.playerParty[0]?.spriteUrl;
+        const enemyLeaderSrc = getLeaderArtworkSrc(this.enemyParty[0]) || this.enemyParty[0]?.spriteUrl;
+
         const entries = [
             ...this.playerParty.map((p, i) => ({ key: `player_${i}`, src: p.spriteUrl, crossOrigin: "anonymous" })),
             ...this.enemyParty.map((e, i) => ({ key: `enemy_${i}`, src: e.spriteUrl, crossOrigin: "anonymous" })),
+            ...(playerLeaderSrc ? [{ key: "vignette_player_leader", src: playerLeaderSrc, crossOrigin: "anonymous" }] : []),
+            ...(enemyLeaderSrc ? [{ key: "vignette_enemy_leader", src: enemyLeaderSrc, crossOrigin: "anonymous" }] : []),
         ].filter((e) => Boolean(e.src));
+
         await this.assets.loadImages(entries);
         this.emitBattleState();
     }
 
     restart(): void {
         this.resetBattleState();
+        this.startBattleMusic();
     }
 
     selectMove(index: number): void {
+        if (this.introTimer > 0) return;
         if (this.phase !== "choosing" || index < 0 || index >= this.player.moves.length) return;
         this.selectedMoveIndex = index;
         this.startTurn(this.player.moves[index]);
     }
 
     switchPlayerPokemon(targetIndex: number): void {
+        if (this.introTimer > 0) return;
         if (this.phase !== "choosing" && this.phase !== "switching") return;
         if (targetIndex < 0 || targetIndex >= this.playerParty.length || targetIndex === this.activePlayerIndex) return;
         const target = this.playerParty[targetIndex];
@@ -133,7 +197,7 @@ export class BattleScene implements Scene {
         this.phase = "executing";
         this.turnQueue.setSteps(
             [
-                { duration: 0.6, execute: () => {} },
+                { duration: 0.6, execute: () => { } },
                 ...this.buildAttackSteps("enemy", enemyMove),
                 { duration: 0.01, execute: () => this.endTurnProtection() },
                 this.buildReturnStep(),
@@ -151,7 +215,7 @@ export class BattleScene implements Scene {
         return createReturnToChoosingStep(
             () => this.phase,
             () => this.player?.name,
-            (msg) => {
+            (msg: string) => {
                 this.endTurnProtection();
                 this.phase = "choosing";
                 this.statusMessage = msg;
@@ -162,12 +226,17 @@ export class BattleScene implements Scene {
 
     private buildAttackSteps(actorSide: BattleSide, move: BattleMove) {
         return createAttackSteps(actorSide, move, {
-            getCombatant: (side) => (side === "player" ? this.player : this.enemy),
-            setStatusMessage: (msg) => (this.statusMessage = msg),
-            setAttackTimer: (side, duration) => (this.attackTimer[side] = duration),
-            setActiveMoveEffect: (effect) => (this.activeMoveEffect = effect),
-            onApplyResult: (defSide, atk, def, m, label) =>
-                this.applyAttackResult(actorSide, defSide, atk, def, m, label),
+            getCombatant: (side: BattleSide) => (side === "player" ? this.player : this.enemy),
+            setStatusMessage: (msg: string) => (this.statusMessage = msg),
+            setAttackTimer: (side: BattleSide, duration: number) => (this.attackTimer[side] = duration),
+            setActiveMoveEffect: (effect: RenderedMoveEffect | null) => (this.activeMoveEffect = effect),
+            onApplyResult: (
+                defSide: BattleSide,
+                atk: BattleCombatant,
+                def: BattleCombatant,
+                m: BattleMove,
+                label: string
+            ) => this.applyAttackResult(actorSide, defSide, atk, def, m, label),
             emitState: () => this.emitBattleState(),
         });
     }
@@ -186,6 +255,9 @@ export class BattleScene implements Scene {
         this.activeMoveEffect = null;
         this.phase = "choosing";
         this.selectedMoveIndex = 0;
+        this.introTimer = INTRO_VIGNETTE_DURATION;
+        this.victoryElapsed = 0;
+        this.winnerSide = null;
         this.turnQueue.reset();
         this.statusMessage = this.player ? `O que ${this.player.name} vai fazer?` : "Sem Pokémon na equipe!";
         this.emitBattleState();
@@ -252,7 +324,11 @@ export class BattleScene implements Scene {
             if (result.debuffedStat) {
                 parts.push(`${result.debuffedStat} de ${defenderLabel} caiu!`);
             }
-            if (result.healedAmount) {
+            if (result.healedAmount && result.healedAmount > 0) {
+                attacker.currentHp = Math.min(
+                    attacker.maxHp,
+                    attacker.currentHp + result.healedAmount
+                );
                 parts.push(`${attacker.name} recuperou ${result.healedAmount} HP!`);
             }
             this.statusMessage = parts.join(" ");
@@ -271,7 +347,11 @@ export class BattleScene implements Scene {
             if (result.debuffedStat) {
                 parts.push(`${result.debuffedStat} de ${defenderLabel} caiu!`);
             }
-            if (result.healedAmount) {
+            if (result.healedAmount && result.healedAmount > 0) {
+                attacker.currentHp = Math.min(
+                    attacker.maxHp,
+                    attacker.currentHp + result.healedAmount
+                );
                 parts.push(`${attacker.name} recuperou ${result.healedAmount} HP!`);
             }
             if (result.recoilDamage) {
@@ -307,6 +387,16 @@ export class BattleScene implements Scene {
         } else {
             this.turnQueue.reset();
             this.phase = "finished";
+            this.victoryElapsed = 0;
+
+            const playerHasAlive = this.playerParty.some((member) => member.currentHp > 0);
+            this.winnerSide = playerHasAlive ? "player" : "enemy";
+
+            this.music.playLoop(VICTORY_MUSIC.src, {
+                volume: VICTORY_MUSIC.volume,
+                loopStart: VICTORY_MUSIC.loopStart,
+                loopEnd: VICTORY_MUSIC.loopEnd,
+            });
         }
         this.emitBattleState();
     }
@@ -341,6 +431,17 @@ export class BattleScene implements Scene {
 
     update(dt: number): void {
         this.tickTimers(dt);
+
+        if (this.phase === "finished") {
+            this.victoryElapsed += dt;
+            return;
+        }
+
+        if (this.introTimer > 0) {
+            this.introTimer = Math.max(0, this.introTimer - dt);
+            return;
+        }
+
         if (this.phase === "choosing") {
             const action = readChoosingInput(this.engine.input, this.selectedMoveIndex, this.player.moves.length);
             if (action.type === "select") {
@@ -386,9 +487,43 @@ export class BattleScene implements Scene {
             attackTimer: this.attackTimer,
             activeMoveEffect: this.activeMoveEffect,
         });
+
+        if (this.introTimer > 0) {
+            const elapsed = INTRO_VIGNETTE_DURATION - this.introTimer;
+            renderBattleVignette(ctx, this.assets, {
+                width: ctx.canvas.width,
+                height: ctx.canvas.height,
+                elapsed,
+                duration: INTRO_VIGNETTE_DURATION,
+                playerLeader: this.playerParty[0],
+                enemyLeader: this.enemyParty[0],
+                playerLabel: this.playerLabel,
+                enemyLabel: this.enemyLabel,
+            });
+        }
+
+        if (this.phase === "finished" && this.winnerSide) {
+            const isPlayerWin = this.winnerSide === "player";
+            const featuredPokemon = isPlayerWin ? this.player : this.enemy;
+            renderBattleVictoryVignette(ctx, this.assets, {
+                width: ctx.canvas.width,
+                height: ctx.canvas.height,
+                elapsed: this.victoryElapsed,
+                winnerLabel: isPlayerWin ? this.playerLabel : this.enemyLabel,
+                winnerSide: this.winnerSide,
+                featuredPokemon,
+                primaryImageKey: isPlayerWin
+                    ? "vignette_player_leader"
+                    : "vignette_enemy_leader",
+                fallbackImageKey: isPlayerWin
+                    ? `player_${this.activePlayerIndex}`
+                    : `enemy_${this.activeEnemyIndex}`,
+            });
+        }
     }
 
     destroy(): void {
+        this.music.destroy();
         this.turnQueue.reset();
         this.assets.clear();
     }

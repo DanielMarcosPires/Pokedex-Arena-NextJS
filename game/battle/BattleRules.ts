@@ -1,4 +1,3 @@
-import type { BattleCombatant } from "../scenes/BattleScene";
 import {
     getTypeEffectiveness,
     type BattleMove,
@@ -8,6 +7,18 @@ import {
 } from "./effectiveness/getTypeEffectiveness";
 
 export type { BattleMove, MoveCategory, PokemonType, StatBoostTarget };
+
+export interface BattleRuleCombatant {
+    name: string;
+    types: string[];
+    maxHp: number;
+    currentHp: number;
+    attack: number;
+    defense: number;
+    specialAttack: number;
+    specialDefense: number;
+    speed: number;
+}
 
 export interface AttackResult {
     hit: boolean;
@@ -30,6 +41,32 @@ export interface ResolveAttackOptions {
     defenderProtected?: boolean;
 }
 
+export const MAX_STAT_STAGE = 5;
+
+const DRAIN_RATIOS: Record<string, number> = {
+    absorb: 0.5,
+    "mega-drain": 0.5,
+    "giga-drain": 0.5,
+    "drain-punch": 0.5,
+    "leech-life": 0.5,
+    "draining-kiss": 0.75,
+};
+
+function getMoveDrainRatio(move: BattleMove): number {
+    const moveWithDrain = move as BattleMove & { drainRatio?: number };
+    if (typeof moveWithDrain.drainRatio === "number") {
+        return Math.max(0, Math.min(1, moveWithDrain.drainRatio));
+    }
+
+    const rawKey = (move.id || move.name || "").trim().toLowerCase();
+    const slug = rawKey.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    return DRAIN_RATIOS[slug] ?? 0;
+}
+
+export function getNextStatStage(currentStage: number, delta: number): number {
+    return Math.max(0, Math.min(MAX_STAT_STAGE, currentStage + delta));
+}
+
 export function createProtectionTracker(): ProtectionTracker {
     return {
         consecutiveUses: 0,
@@ -38,7 +75,6 @@ export function createProtectionTracker(): ProtectionTracker {
 }
 
 export function getProtectSuccessChance(consecutiveUses: number): number {
-    // Regra clássica: 1º uso seguido = 100%, 2º = 50%, 3º = 25%...
     const chance = 100 / Math.pow(2, Math.max(0, consecutiveUses));
     return Math.max(1, Math.min(100, chance));
 }
@@ -80,8 +116,8 @@ export function getMovePriority(move?: Partial<BattleMove> & { priority?: number
 }
 
 export function getMoveTurnOrder(
-    player: BattleCombatant,
-    enemy: BattleCombatant,
+    player: BattleRuleCombatant,
+    enemy: BattleRuleCombatant,
     playerMove?: Partial<BattleMove> & { priority?: number },
     enemyMove?: Partial<BattleMove> & { priority?: number }
 ): { first: "player" | "enemy"; second: "player" | "enemy" } {
@@ -98,8 +134,8 @@ export function getMoveTurnOrder(
 }
 
 export function getTurnOrder(
-    player: BattleCombatant,
-    enemy: BattleCombatant
+    player: BattleRuleCombatant,
+    enemy: BattleRuleCombatant
 ): { first: "player" | "enemy"; second: "player" | "enemy" } {
     if (player.speed >= enemy.speed) {
         return { first: "player", second: "enemy" };
@@ -116,8 +152,8 @@ export function rollAccuracy(
 }
 
 export function calculateDamage(
-    attacker: BattleCombatant,
-    defender: BattleCombatant,
+    attacker: BattleRuleCombatant,
+    defender: BattleRuleCombatant,
     move: BattleMove,
     effectiveness = 1
 ): number {
@@ -134,8 +170,8 @@ export function calculateDamage(
 }
 
 export function resolveAttack(
-    attacker: BattleCombatant,
-    defender: BattleCombatant,
+    attacker: BattleRuleCombatant,
+    defender: BattleRuleCombatant,
     move: BattleMove,
     rngOrOptions: (() => number) | ResolveAttackOptions = Math.random
 ): AttackResult {
@@ -187,17 +223,37 @@ export function resolveAttack(
     const effectiveness = getTypeEffectiveness(move.type, defender.types);
     const damage = calculateDamage(attacker, defender, move, effectiveness);
 
+    const drainRatio = getMoveDrainRatio(move);
+    let healedAmount = 0;
+
+    if (damage > 0 && drainRatio > 0) {
+        const desiredHeal = Math.max(1, Math.round(damage * drainRatio));
+        const missingHp = Math.max(0, attacker.maxHp - attacker.currentHp);
+        healedAmount = Math.min(desiredHeal, missingHp);
+    }
+
+    let recoilDamage: number | undefined;
+    if (damage > 0 && moveWithExtras.recoilRatio && moveWithExtras.recoilRatio > 0) {
+        recoilDamage = Math.max(1, Math.round(damage * moveWithExtras.recoilRatio));
+    }
+
+    let debuffedStat: StatBoostTarget | undefined;
+    if (moveWithExtras.targetDebuff) {
+        const { stat, stages } = moveWithExtras.targetDebuff;
+        const factor =
+            stages > 0 ? 1 / (1 + stages * 0.5) : 1 + Math.abs(stages) * 0.5;
+        defender[stat] = Math.max(1, Math.round(defender[stat] * factor));
+        debuffedStat = stat;
+    }
+
     return {
         hit: true,
         damage,
         effectiveness,
+        debuffedStat,
+        healedAmount: healedAmount > 0 ? healedAmount : undefined,
+        recoilDamage,
     };
-}
-
-export const MAX_STAT_STAGE = 5;
-
-export function getNextStatStage(currentStage: number, delta: number): number {
-    return Math.max(0, Math.min(MAX_STAT_STAGE, currentStage + delta));
 }
 
 export function getMoveEffectiveness(

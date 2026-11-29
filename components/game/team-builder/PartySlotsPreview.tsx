@@ -80,8 +80,8 @@ export function PartySlotsPreview({
     const pokeballAccent = isEnemy ? "#fb7185" : "#38bdf8";
 
     return (
-        <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3">
-            <div className="mb-2.5 flex items-center justify-between">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
+            <div className="mb-3.5 flex items-center justify-between">
                 <h3 className={`text-sm font-bold uppercase tracking-wider ${accentClass}`}>
                     {title}
                 </h3>
@@ -90,7 +90,7 @@ export function PartySlotsPreview({
                 </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
                 {Array.from({ length: maxSlots }).map((_, idx) => {
                     const poke = selectedTeam[idx];
 
@@ -98,13 +98,13 @@ export function PartySlotsPreview({
                         return (
                             <div
                                 key={`empty-slot-${idx}`}
-                                className="flex min-h-36 flex-col items-center justify-center rounded-lg border border-dashed border-slate-800 bg-slate-950/60 p-2 text-center"
+                                className="flex min-h-48 w-full flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-950/60 p-4 text-center"
                             >
                                 <PokeballWatermark
                                     topColor={pokeballAccent}
-                                    className="mb-1.5 h-9 w-9 text-slate-600/50"
+                                    className="mb-2 h-10 w-10 text-slate-600/50"
                                 />
-                                <span className="text-lg font-bold text-slate-600">
+                                <span className="text-base font-bold text-slate-600">
                                     Slot {idx + 1}
                                 </span>
                             </div>
@@ -119,7 +119,7 @@ export function PartySlotsPreview({
                             type="button"
                             onClick={() => setSelectedSlotIndex(idx)}
                             title="Clique para abrir o sumário e editar golpes"
-                            className={`group flex min-h-36 cursor-pointer flex-col items-center justify-between rounded-lg border bg-gradient-to-b from-slate-800 to-slate-900 px-1.5 py-2.5 text-center shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:from-slate-700 hover:to-slate-800 hover:shadow-md active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 ${
+                            className={`group flex min-h-48 w-full cursor-pointer flex-col items-center justify-between gap-3 rounded-xl border bg-linear-to-b from-slate-800 to-slate-900 px-4 py-4 text-center shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:from-slate-700 hover:to-slate-800 hover:shadow-md active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 ${
                                 isEnemy
                                     ? "border-rose-500/35 hover:border-rose-400 hover:shadow-rose-950/50 focus-visible:ring-rose-400"
                                     : "border-sky-500/35 hover:border-sky-400 hover:shadow-sky-950/50 focus-visible:ring-sky-400"
@@ -134,12 +134,12 @@ export function PartySlotsPreview({
                                 />
                             )}
 
-                            <div className="flex w-full flex-col items-center gap-1.5">
+                            <div className="flex w-full flex-col items-center gap-2">
                                 <span className="block w-full truncate text-sm font-bold capitalize leading-tight text-white">
                                     {poke.name}
                                 </span>
                                 <span
-                                    className={`inline-flex items-center rounded-md border px-2.5 py-1 text-sm font-semibold leading-normal transition-colors ${
+                                    className={`inline-flex items-center rounded-md border px-3.5 py-1.5 text-sm font-semibold leading-normal transition-colors ${
                                         isEnemy
                                             ? "border-rose-400/40 bg-rose-500/20 text-rose-100 group-hover:border-rose-300 group-hover:bg-rose-500/30 group-hover:text-white"
                                             : "border-sky-400/40 bg-sky-500/20 text-sky-100 group-hover:border-sky-300 group-hover:bg-sky-500/30 group-hover:text-white"
