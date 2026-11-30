@@ -267,7 +267,12 @@ export class BattleScene implements Scene {
             setStatusMessage: (msg: string) => (this.statusMessage = msg),
             setAttackTimer: (side: BattleSide, duration: number) => (this.attackTimer[side] = duration),
             setActiveMoveEffect: (effect: RenderedMoveEffect | null) => (this.activeMoveEffect = effect),
-            onStartMove: (_side: BattleSide, _atk: BattleCombatant, m: BattleMove) => {
+            onStartMove: (_side: BattleSide, atk: BattleCombatant, m: BattleMove) => {
+                const isSleepingWithoutWaking =
+                    atk.status === "sleep" && (atk.sleepTurns ?? 0) > 1;
+                if (isSleepingWithoutWaking) {
+                    return;
+                }
                 playMoveAudio(m, 0.8);
             },
             onApplyResult: (
@@ -346,15 +351,20 @@ export class BattleScene implements Scene {
             return;
         }
 
+        const wakePrefix =
+            preMove.statusCleared && preMove.message ? `${preMove.message} ` : "";
+
         const attackerTracker = this.protection[attackerSide];
         const defenderTracker = this.protection[defenderSide];
         const moveSlug = (move.name || "").trim().toLowerCase();
 
         if (moveSlug === "protect" || moveSlug === "detect") {
             const { succeeded } = registerMoveForProtection(attackerTracker, moveSlug);
-            this.statusMessage = succeeded
-                ? `${attacker.name} preparou uma proteção para este turno!`
-                : `${attacker.name} tentou usar ${move.name}, mas falhou!`;
+            this.statusMessage =
+                wakePrefix +
+                (succeeded
+                    ? `${attacker.name} preparou uma proteção para este turno!`
+                    : `${attacker.name} tentou usar ${move.name}, mas falhou!`);
             this.emitBattleState();
             return;
         }
@@ -363,7 +373,9 @@ export class BattleScene implements Scene {
         registerMoveForProtection(attackerTracker, moveSlug);
 
         if (move.category === "status" && move.selfBoost) {
-            this.statusMessage = applySelfBoost(attacker, move.selfBoost.stat, move.selfBoost.stages);
+            this.statusMessage =
+                wakePrefix +
+                applySelfBoost(attacker, move.selfBoost.stat, move.selfBoost.stages);
             this.emitBattleState();
             return;
         }
@@ -372,50 +384,7 @@ export class BattleScene implements Scene {
             defenderProtected: defenderTracker.protectedThisTurn,
         });
 
-        if (!result.hit) {
-            this.statusMessage = `O ataque de ${attacker.name} falhou!`;
-        } else if (result.blockedByProtect) {
-            this.statusMessage = `${defenderLabel} se protegeu do ataque de ${attacker.name}!`;
-        } else if (move.category === "status") {
-            const parts: string[] = [`${attacker.name} usou ${move.name}!`];
-            if (result.debuffedStat) {
-                parts.push(`${result.debuffedStat} de ${defenderLabel} caiu!`);
-            }
-            if (result.healedAmount && result.healedAmount > 0) {
-                attacker.currentHp = Math.min(
-                    attacker.maxHp,
-                    attacker.currentHp + result.healedAmount
-                );
-                parts.push(`${attacker.name} recuperou ${result.healedAmount} HP!`);
-            }
-            if (result.appliedStatus) {
-                playStatusAudio(result.appliedStatus, 0.85);
-            }
-            if (result.statusReason) {
-                parts.push(result.statusReason);
-            }
-            this.statusMessage = parts.join(" ");
-        } else if (result.effectiveness === 0) {
-            this.statusMessage = `Não teve efeito em ${defenderLabel}!`;
-        } else {
-            defender.currentHp = Math.max(0, defender.currentHp - result.damage);
-            this.shake[defenderSide] = result.isCritical
-                ? 0.5
-                : move.power >= 80
-                    ? 0.45
-                    : 0.3;
-
-            if (result.damage > 0) {
-                playHitEffectivenessAudio(result.effectiveness, 0.8);
-            }
-
-            const parts: string[] = [
-                `${attacker.name} causou ${result.damage} de dano em ${defenderLabel}!`,
-            ];
-            if (result.isCritical) parts.push("Golpe crítico!");
-            if (result.effectiveness > 1) parts.push("É super efetivo!");
-            else if (result.effectiveness < 1) parts.push("Não é muito efetivo...");
-
+        const appendSecondaryEffects = (parts: string[]) => {
             if (result.debuffedStat) {
                 parts.push(`${result.debuffedStat} de ${defenderLabel} caiu!`);
             }
@@ -436,8 +405,39 @@ export class BattleScene implements Scene {
             if (result.statusReason) {
                 parts.push(result.statusReason);
             }
+        };
 
-            this.statusMessage = parts.join(" ");
+        if (!result.hit) {
+            this.statusMessage = `${wakePrefix}O ataque de ${attacker.name} falhou!`;
+        } else if (result.blockedByProtect) {
+            this.statusMessage = `${wakePrefix}${defenderLabel} se protegeu do ataque de ${attacker.name}!`;
+        } else if (move.category === "status") {
+            const parts: string[] = [`${attacker.name} usou ${move.name}!`];
+            appendSecondaryEffects(parts);
+            this.statusMessage = wakePrefix + parts.join(" ");
+        } else if (result.effectiveness === 0) {
+            this.statusMessage = `${wakePrefix}Não teve efeito em ${defenderLabel}!`;
+        } else {
+            defender.currentHp = Math.max(0, defender.currentHp - result.damage);
+            this.shake[defenderSide] = result.isCritical
+                ? 0.5
+                : move.power >= 80
+                    ? 0.45
+                    : 0.3;
+
+            if (result.damage > 0) {
+                playHitEffectivenessAudio(result.effectiveness, 0.8);
+            }
+
+            const parts: string[] = [
+                `${attacker.name} causou ${result.damage} de dano em ${defenderLabel}!`,
+            ];
+            if (result.isCritical) parts.push("Golpe crítico!");
+            if (result.effectiveness > 1) parts.push("É super efetivo!");
+            else if (result.effectiveness < 1) parts.push("Não é muito efetivo...");
+
+            appendSecondaryEffects(parts);
+            this.statusMessage = wakePrefix + parts.join(" ");
         }
 
         this.emitBattleState();

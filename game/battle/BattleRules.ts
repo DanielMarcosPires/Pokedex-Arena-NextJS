@@ -33,7 +33,7 @@ export interface BattleRuleCombatant {
     specialAttack: number;
     specialDefense: number;
     speed: number;
-    status?: StatusCondition;
+    status?: StatusCondition | null;
     sleepTurns?: number;
     toxicTurns?: number;
 }

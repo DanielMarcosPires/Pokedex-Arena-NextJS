@@ -3,11 +3,14 @@
 import React from "react";
 import { SelectablePokemon } from "../team-builder/PartySlotsPreview";
 
+export type MemberStatusCondition = "poison" | "bad-poison" | "sleep" | "none" | null;
+
 export interface BattlePartyMember {
     index: number;
     pokemon: SelectablePokemon;
     currentHp: number;
     maxHp: number;
+    status?: MemberStatusCondition;
     isActive: boolean;
     isFainted: boolean;
 }
@@ -22,6 +25,35 @@ interface SwitchPokemonModalProps {
 
 function getSprite(poke: SelectablePokemon): string | undefined {
     return poke.getSprites?.()?.front_default ?? poke.sprites?.front_default;
+}
+
+function StatusBadge({ status }: { status?: MemberStatusCondition }) {
+    if (!status || status === "none") return null;
+
+    if (status === "poison" || status === "bad-poison") {
+        const isToxic = status === "bad-poison";
+        return (
+            <span
+                title={isToxic ? "Gravemente envenenado" : "Envenenado"}
+                className="shrink-0 rounded border border-purple-300/40 bg-purple-600/90 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-purple-50"
+            >
+                {isToxic ? "TOX" : "PSN"}
+            </span>
+        );
+    }
+
+    if (status === "sleep") {
+        return (
+            <span
+                title="Dormindo"
+                className="shrink-0 rounded border border-slate-300/40 bg-slate-600/90 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-100"
+            >
+                SLP
+            </span>
+        );
+    }
+
+    return null;
 }
 
 export function SwitchPokemonModal({
@@ -101,16 +133,20 @@ export function SwitchPokemonModal({
 
                                 <div className="min-w-0 flex-1">
                                     <div className="flex items-center justify-between gap-2">
-                                        <span className="truncate text-sm font-bold capitalize text-white">
-                                            {member.pokemon.name}
-                                        </span>
+                                        <div className="flex min-w-0 items-center gap-1.5">
+                                            <span className="truncate text-sm font-bold capitalize text-white">
+                                                {member.pokemon.name}
+                                            </span>
+                                            <StatusBadge status={member.status} />
+                                        </div>
+
                                         {member.isActive && (
-                                            <span className="rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-300">
+                                            <span className="shrink-0 rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-300">
                                                 Em campo
                                             </span>
                                         )}
                                         {member.isFainted && (
-                                            <span className="rounded bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-300">
+                                            <span className="shrink-0 rounded bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-300">
                                                 Derrotado
                                             </span>
                                         )}

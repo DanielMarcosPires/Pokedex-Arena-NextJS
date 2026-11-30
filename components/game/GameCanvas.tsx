@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Engine } from "@/game/engine/core/Engine";
 import { toBattleCombatant } from "@/game/battle/BattleAdapter";
 import type { BattleCombatant } from "@/game/battle/BattleStats";
+import { KNOWN_MOVE_STATS } from "@/game/battle/Moves/Moves";
 import { ObjectPokemon } from "@/game/pokemon/objectPokemon";
 import { BattleScene } from "@/game/scenes/BattleScene";
 import { TowerBoard } from "@/components/game/tower/TowerBoard";
@@ -33,6 +34,16 @@ interface TowerBattleOverride {
     onVictory: (updatedPlayerParty?: BattleCombatant[], didWin?: boolean) => void;
 }
 
+function toMoveSlug(value: string): string {
+    return value
+        .trim()
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+}
+
 function applyChosenMovesToCombatant(
     combatant: ConvertedCombatant,
     chosenMoves: PokemonMoveOption[] | undefined
@@ -44,41 +55,63 @@ function applyChosenMovesToCombatant(
     const currentMoves: BattleMoveItem[] = Array.isArray(combatant.moves)
         ? combatant.moves
         : [];
-    const templateMove = currentMoves[0] as unknown as Record<string, unknown> | undefined;
 
     const mappedMoves: BattleMoveItem[] = chosenMoves.slice(0, 4).map((chosen) => {
+        const chosenSlug = toMoveSlug(chosen.name || chosen.id);
+        const knownConfig = KNOWN_MOVE_STATS[chosenSlug];
+
         const existingMatch = currentMoves.find((m) => {
             if (!m || typeof m !== "object") return false;
             const moveObj = m as unknown as Record<string, unknown>;
-            return (
-                String(moveObj.name ?? "").toLowerCase() === chosen.name.toLowerCase()
-            );
+            const existingSlug = toMoveSlug(String(moveObj.name ?? moveObj.id ?? ""));
+            return existingSlug === chosenSlug;
         });
 
-        if (existingMatch) {
+        if (existingMatch && !knownConfig) {
             return existingMatch;
         }
 
-        const builtMove: Record<string, unknown> = {
-            ...(templateMove ?? {}),
-            id: chosen.id,
-            name: chosen.name,
-            type: chosen.type ?? (templateMove?.type as string | undefined) ?? "normal",
-            power:
-                typeof chosen.power === "number"
-                    ? chosen.power
-                    : ((templateMove?.power as number | null | undefined) ?? 40),
-            accuracy:
-                typeof chosen.accuracy === "number"
-                    ? chosen.accuracy
-                    : ((templateMove?.accuracy as number | null | undefined) ?? 100),
-            category:
-                chosen.category ??
-                (templateMove?.category as string | undefined) ??
-                "physical",
-        };
+        const category =
+            knownConfig?.category ??
+            (chosen.category as BattleMoveItem["category"] | undefined) ??
+            "physical";
 
-        return builtMove as unknown as BattleMoveItem;
+        const power =
+            category === "status"
+                ? 0
+                : (knownConfig?.power ??
+                  (typeof chosen.power === "number" ? chosen.power : 40));
+
+        const accuracy =
+            knownConfig?.accuracy ??
+            (typeof chosen.accuracy === "number" ? chosen.accuracy : 100);
+
+        const type =
+            knownConfig?.type ??
+            (chosen.type as BattleMoveItem["type"] | undefined) ??
+            "normal";
+
+        const description =
+            knownConfig?.description ??
+            chosen.description ??
+            (existingMatch as unknown as { description?: string } | undefined)?.description ??
+            "Golpe sem descrição disponível.";
+
+        return {
+            id: chosen.id || chosenSlug,
+            name: chosen.name,
+            type,
+            category,
+            power,
+            accuracy,
+            priority: knownConfig?.priority ?? chosen.priority ?? 0,
+            protectsSelf: knownConfig?.protectsSelf,
+            selfBoost: knownConfig?.selfBoost,
+            targetDebuff: knownConfig?.targetDebuff,
+            healRatio: knownConfig?.healRatio,
+            recoilRatio: knownConfig?.recoilRatio,
+            description,
+        } as BattleMoveItem;
     });
 
     return {

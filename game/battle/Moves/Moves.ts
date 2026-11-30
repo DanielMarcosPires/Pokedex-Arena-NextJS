@@ -1,4 +1,9 @@
-import { PokemonType, MoveCategory, StatBoostTarget } from "../BattleRules";
+import {
+    PokemonType,
+    MoveCategory,
+    StatBoostTarget,
+    StatusMoveEffect,
+} from "../BattleRules";
 
 export interface StatChangeConfig {
     stat: StatBoostTarget;
@@ -15,6 +20,7 @@ export interface KnownMoveConfig {
     description: string;
     selfBoost?: StatChangeConfig;
     targetDebuff?: StatChangeConfig;
+    statusEffect?: StatusMoveEffect;
     healRatio?: number;
     recoilRatio?: number;
 }
@@ -58,11 +64,15 @@ export const KNOWN_MOVE_STATS: Record<string, KnownMoveConfig> = {
         power: 35,
         accuracy: 85,
         priority: 0,
-        description: "Prende o alvo com força física e reduz sua Speed (-1).",
-        targetDebuff: {
-            stat: "speed",
-            stages: 1,
-        },
+        description: "Prende o alvo com o corpo e causa dano físico.",
+    },
+    headbutt: {
+        type: "normal",
+        category: "physical",
+        power: 70,
+        accuracy: 100,
+        priority: 0,
+        description: "Cabeçada física direta contra o alvo.",
     },
     slam: {
         type: "normal",
@@ -122,6 +132,45 @@ export const KNOWN_MOVE_STATS: Record<string, KnownMoveConfig> = {
         priority: 0,
         healRatio: 0.5,
         description: "Restaura até 50% do HP máximo do usuário.",
+    },
+    "sleep-powder": {
+        type: "grass",
+        category: "status",
+        power: 0,
+        accuracy: 75,
+        priority: 0,
+        description: "Espalha um pó sonífero que pode colocar o alvo para dormir.",
+        statusEffect: {
+            status: "sleep",
+            chance: 75,
+            target: "enemy",
+        },
+    },
+    "poison-powder": {
+        type: "poison",
+        category: "status",
+        power: 0,
+        accuracy: 75,
+        priority: 0,
+        description: "Espalha uma nuvem tóxica que pode envenenar o alvo.",
+        statusEffect: {
+            status: "poison",
+            chance: 75,
+            target: "enemy",
+        },
+    },
+    toxic: {
+        type: "poison",
+        category: "status",
+        power: 0,
+        accuracy: 90,
+        priority: 0,
+        description: "Envenena o alvo gravemente; o dano aumenta a cada turno.",
+        statusEffect: {
+            status: "bad-poison",
+            chance: 90,
+            target: "enemy",
+        },
     },
     growl: {
         type: "normal",

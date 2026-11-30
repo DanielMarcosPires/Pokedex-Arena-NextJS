@@ -124,7 +124,7 @@ export class Pokemon {
   public readonly moves: PokemonMoveSummary[];
   public readonly stats: PokemonStats;
   private readonly sprite: Sprites;
-    id: string;
+    id: string | undefined;
 
   constructor(pokemon: PokeApiPokemonResponse) {
     this.serialId = String(pokemon.id);

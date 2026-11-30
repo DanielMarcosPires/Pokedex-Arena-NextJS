@@ -141,6 +141,71 @@ export function drawPartyPokeballsInBox(
     ctx.restore();
 }
 
+function getStatusBadgeStyle(status: unknown): {
+    label: string;
+    bg: string;
+    fg: string;
+    border: string;
+} | null {
+    if (status === "poison") {
+        return {
+            label: "PSN",
+            bg: "#9333ea",
+            fg: "#faf5ff",
+            border: "#d8b4fe",
+        };
+    }
+    if (status === "bad-poison") {
+        return {
+            label: "TOX",
+            bg: "#7e22ce",
+            fg: "#faf5ff",
+            border: "#e9d5ff",
+        };
+    }
+    if (status === "sleep") {
+        return {
+            label: "SLP",
+            bg: "#475569",
+            fg: "#fef3c7",
+            border: "#cbd5e1",
+        };
+    }
+    return null;
+}
+
+function drawStatusPill(
+    ctx: CanvasRenderingContext2D,
+    status: unknown,
+    x: number,
+    y: number
+): number {
+    const style = getStatusBadgeStyle(status);
+    if (!style) return 0;
+
+    ctx.save();
+    ctx.font = "bold 9px sans-serif";
+    const padX = 5;
+    const h = 14;
+    const w = Math.max(24, Math.ceil(ctx.measureText(style.label).width) + padX * 2);
+
+    ctx.fillStyle = style.bg;
+    ctx.strokeStyle = style.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = style.fg;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(style.label, x + w / 2, y + h / 2 + 0.5);
+    ctx.restore();
+
+    return w;
+}
+
 function drawHpBox(
     ctx: CanvasRenderingContext2D,
     renderer: Engine["renderer"],
@@ -154,14 +219,43 @@ function drawHpBox(
     const boxH = 72;
     const ratio = Math.max(0, Math.min(1, combatant.currentHp / combatant.maxHp));
     const barColor = ratio > 0.5 ? "#22c55e" : ratio > 0.2 ? "#eab308" : "#ef4444";
+    const status = (combatant as BattleCombatant & { status?: string | null }).status;
 
     renderer.drawRect(x, y, boxW, boxH, "#0f172a", "#94a3b8", 2);
-    renderer.drawText(
-        `${combatant.name}  ${combatant.currentHp}/${combatant.maxHp}`,
-        x + 10,
-        y + 8,
-        { color: "#f8fafc", font: "13px sans-serif" }
-    );
+
+    const nameFont = "13px sans-serif";
+    const hpFont = "12px sans-serif";
+    const nameX = x + 10;
+    const nameY = y + 8;
+
+    renderer.drawText(combatant.name, nameX, nameY, {
+        color: "#f8fafc",
+        font: nameFont,
+    });
+
+    ctx.save();
+    ctx.font = nameFont;
+    const nameWidth = ctx.measureText(combatant.name).width;
+    ctx.restore();
+
+    const badgeWidth = drawStatusPill(ctx, status, nameX + nameWidth + 6, nameY + 1);
+    const hpLabel = `${combatant.currentHp}/${combatant.maxHp}`;
+
+    ctx.save();
+    ctx.font = hpFont;
+    const hpWidth = ctx.measureText(hpLabel).width;
+    ctx.restore();
+
+    const hpTextX =
+        badgeWidth > 0
+            ? Math.min(x + boxW - hpWidth - 8, nameX + nameWidth + 6 + badgeWidth + 6)
+            : x + boxW - 10 - hpWidth;
+
+    renderer.drawText(hpLabel, hpTextX, nameY, {
+        color: "#e2e8f0",
+        font: hpFont,
+    });
+
     renderer.drawRect(x + 10, y + 28, boxW - 20, 12, "#1e293b");
     renderer.drawRect(x + 10, y + 28, (boxW - 20) * ratio, 12, barColor);
 
