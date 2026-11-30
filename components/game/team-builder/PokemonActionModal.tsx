@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { getMoveTypeTheme } from "@/game/battle/Moves/MoveStyles";
 import type { SelectablePokemon } from "./PartySlotsPreview";
 import { enrichMovesWithApiDetails } from "./moveDetailsLoader";
@@ -42,6 +42,18 @@ function getPokemonSprite(pokemon: SelectablePokemon): string | undefined {
         sprites?: { front_default?: string };
     };
     return poke.getSprites?.()?.front_default ?? poke.sprites?.front_default;
+}
+
+function buildEmptySlots(): Array<string | null> {
+    return Array.from({ length: MAX_MOVES }, () => null);
+}
+
+function fillSlotsFromIds(ids: string[]): Array<string | null> {
+    const next = buildEmptySlots();
+    ids.slice(0, MAX_MOVES).forEach((id, idx) => {
+        next[idx] = id;
+    });
+    return next;
 }
 
 function PokemonSummarySection({
@@ -103,16 +115,64 @@ function PokemonSummarySection({
     );
 }
 
+function ActiveMoveSlotsGrid({
+    slots,
+    onRemoveMove,
+}: {
+    slots: Array<PokemonMoveOption | null>;
+    onRemoveMove: (id: string) => void;
+}) {
+    return (
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {slots.map((move, idx) => {
+                if (!move) {
+                    return (
+                        <div
+                            key={`slot-${idx}`}
+                            className="flex min-h-19.5 items-center justify-between rounded-lg border border-dashed border-slate-800 bg-slate-900/50 px-3.5 py-2.5 text-sm text-slate-500"
+                        >
+                            <span className="font-medium">Slot {idx + 1}</span>
+                            <span className="text-sm">Sem golpe</span>
+                        </div>
+                    );
+                }
+
+                const theme = getMoveTheme(move);
+                return (
+                    <button
+                        key={`active-${move.id}-${idx}`}
+                        type="button"
+                        onClick={() => onRemoveMove(move.id)}
+                        title="Clique para remover este golpe"
+                        className={`flex min-h-19.5 cursor-pointer flex-col justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-left transition-colors hover:opacity-85 ${theme.border} ${theme.cardSelectedBg}`}
+                    >
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-lg font-bold capitalize text-white">
+                                {move.name}
+                            </span>
+                            <MoveBadges move={move} />
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-sm text-slate-300">
+                            <span>{formatMeta(move)}</span>
+                            <span className="ml-auto font-semibold text-rose-200">
+                                Remover
+                            </span>
+                        </div>
+                    </button>
+                );
+            })}
+        </div>
+    );
+}
+
 function ActiveMoveSetSection({
-    sectionRef,
-    chosenMoves,
+    chosenCount,
     slots,
     hasMoves,
     onRandomize,
     onRemoveMove,
 }: {
-    sectionRef: React.RefObject<HTMLElement | null>;
-    chosenMoves: PokemonMoveOption[];
+    chosenCount: number;
     slots: Array<PokemonMoveOption | null>;
     hasMoves: boolean;
     onRandomize: () => void;
@@ -120,17 +180,16 @@ function ActiveMoveSetSection({
 }) {
     return (
         <section
-            ref={sectionRef}
             aria-label="Golpes selecionados"
             className="mt-5 border-t border-slate-800 pt-4"
         >
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h3 className="text-base font-bold text-white">
-                        Golpes Selecionados ({chosenMoves.length}/{MAX_MOVES})
+                        Golpes Selecionados ({chosenCount}/{MAX_MOVES})
                     </h3>
                     <p className="text-sm text-slate-400">
-                        Marque até 4 golpes ou sorteie automaticamente.
+                        Clique em um golpe abaixo para escolher em qual slot colocá-lo.
                     </p>
                 </div>
 
@@ -138,7 +197,7 @@ function ActiveMoveSetSection({
                     type="button"
                     disabled={!hasMoves}
                     onClick={onRandomize}
-                    className="rounded-lg border border-amber-400/50 bg-amber-500/15 px-3.5 py-2 text-lg font-semibold text-amber-200 transition-colors hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="cursor-pointer rounded-lg border border-amber-400/50 bg-amber-500/15 px-3.5 py-2 text-lg font-semibold text-amber-200 transition-colors hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                     Embaralhar Golpes
                 </button>
@@ -149,47 +208,125 @@ function ActiveMoveSetSection({
                     Golpes Ativos no Set
                 </h4>
 
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {slots.map((move, idx) => {
-                        if (!move) {
-                            return (
-                                <div
-                                    key={`slot-${idx}`}
-                                    className="flex min-h-19.5 items-center justify-between rounded-lg border border-dashed border-slate-800 bg-slate-900/50 px-3.5 py-2.5 text-sm text-slate-500"
-                                >
-                                    <span className="font-medium">Slot {idx + 1}</span>
-                                    <span className="text-sm">Sem golpe</span>
-                                </div>
-                            );
-                        }
-
-                        const theme = getMoveTheme(move);
-                        return (
-                            <button
-                                key={`active-${move.id}-${idx}`}
-                                type="button"
-                                onClick={() => onRemoveMove(move.id)}
-                                title="Clique para remover este golpe"
-                                className={`flex min-h-19.5 cursor-pointer flex-col justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-left transition-colors hover:opacity-85 ${theme.border} ${theme.cardSelectedBg}`}
-                            >
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="truncate text-lg font-bold capitalize text-white">
-                                        {move.name}
-                                    </span>
-                                    <MoveBadges move={move} />
-                                </div>
-                                <div className="flex items-center justify-between gap-2 text-sm text-slate-300">
-                                    <span>{formatMeta(move)}</span>
-                                    <span className="ml-auto font-semibold text-rose-200">
-                                        Remover
-                                    </span>
-                                </div>
-                            </button>
-                        );
-                    })}
-                </div>
+                <ActiveMoveSlotsGrid slots={slots} onRemoveMove={onRemoveMove} />
             </div>
         </section>
+    );
+}
+
+function SlotPickerModal({
+    pendingMove,
+    slots,
+    onSelectSlot,
+    onClose,
+}: {
+    pendingMove: PokemonMoveOption | null;
+    slots: Array<PokemonMoveOption | null>;
+    onSelectSlot: (slotIndex: number) => void;
+    onClose: () => void;
+}) {
+    if (!pendingMove) return null;
+
+    const pendingTheme = getMoveTheme(pendingMove);
+
+    return (
+        <div
+            className="fixed inset-0 z-60 flex items-center justify-center bg-slate-950/80 p-4"
+            role="presentation"
+            onClick={onClose}
+        >
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={`Escolher slot para ${pendingMove.name}`}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-3xl rounded-2xl border border-slate-700/80 bg-slate-900 p-5 text-sm text-slate-100 shadow-2xl"
+            >
+                <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
+                    <div>
+                        <span className="inline-block rounded bg-sky-500/20 px-2.5 py-0.5 text-xs font-bold uppercase text-sky-300">
+                            Escolher Posição no Set
+                        </span>
+                        <h3 className="mt-1 text-lg font-bold text-white">
+                            Onde deseja colocar{" "}
+                            <span className="capitalize text-sky-300">{pendingMove.name}</span>?
+                        </h3>
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-sm font-semibold text-slate-200 transition-colors hover:bg-slate-700"
+                    >
+                        Cancelar
+                    </button>
+                </div>
+
+                <div
+                    className={`mt-4 flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 ${pendingTheme.border} ${pendingTheme.cardSelectedBg}`}
+                >
+                    <div className="min-w-0">
+                        <span className="block truncate text-base font-bold capitalize text-white">
+                            {pendingMove.name}
+                        </span>
+                        <span className="text-xs text-slate-300">
+                            {formatMeta(pendingMove)}
+                        </span>
+                    </div>
+                    <MoveBadges move={pendingMove} />
+                </div>
+
+                <div className="mt-4 rounded-xl border border-sky-500/30 bg-slate-950/75 p-3.5">
+                    <h4 className="mb-2.5 text-sm font-bold uppercase tracking-wider text-sky-300">
+                        Golpes Ativos no Set — Selecione o Slot
+                    </h4>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        {slots.map((move, idx) => {
+                            if (!move) {
+                                return (
+                                    <button
+                                        key={`pick-slot-${idx}`}
+                                        type="button"
+                                        onClick={() => onSelectSlot(idx)}
+                                        className="flex min-h-19.5 cursor-pointer items-center justify-between rounded-lg border border-dashed border-slate-700 bg-slate-900/60 px-3.5 py-2.5 text-sm text-slate-400 transition-colors hover:border-sky-400 hover:bg-sky-500/10 hover:text-white"
+                                    >
+                                        <span className="font-bold">Slot {idx + 1}</span>
+                                        <span className="font-semibold text-sky-300">
+                                            + Colocar aqui
+                                        </span>
+                                    </button>
+                                );
+                            }
+
+                            const theme = getMoveTheme(move);
+                            return (
+                                <button
+                                    key={`pick-slot-${move.id}-${idx}`}
+                                    type="button"
+                                    onClick={() => onSelectSlot(idx)}
+                                    title={`Substituir ${move.name} no Slot ${idx + 1}`}
+                                    className={`flex min-h-19.5 cursor-pointer flex-col justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-left transition-all hover:ring-2 hover:ring-sky-400 ${theme.border} ${theme.cardSelectedBg}`}
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="truncate text-lg font-bold capitalize text-white">
+                                            {move.name}
+                                        </span>
+                                        <MoveBadges move={move} />
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2 text-sm text-slate-300">
+                                        <span>Slot {idx + 1} · {formatMeta(move)}</span>
+                                        <span className="ml-auto font-semibold text-amber-200">
+                                            Substituir
+                                        </span>
+                                    </div>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            </div>
+        </div>
     );
 }
 
@@ -199,7 +336,6 @@ function MoveCatalogSection({
     groupBy,
     search,
     selectedSet,
-    isAtLimit,
     onSelectGroup,
     onSearchChange,
     onToggleMove,
@@ -209,7 +345,6 @@ function MoveCatalogSection({
     groupBy: GroupByMode;
     search: string;
     selectedSet: Set<string>;
-    isAtLimit: boolean;
     onSelectGroup: (mode: GroupByMode) => void;
     onSearchChange: (value: string) => void;
     onToggleMove: (id: string) => void;
@@ -231,10 +366,11 @@ function MoveCatalogSection({
                             key={opt.id}
                             type="button"
                             onClick={() => onSelectGroup(opt.id)}
-                            className={`rounded-lg border px-3.5 py-2 text-sm font-semibold transition-colors ${groupBy === opt.id
+                            className={`rounded-lg border px-3.5 py-2 text-sm font-semibold transition-colors ${
+                                groupBy === opt.id
                                     ? "border-sky-400 bg-sky-500/20 text-sky-200"
                                     : "border-slate-700 bg-slate-800/70 text-slate-300 hover:border-slate-500"
-                                }`}
+                            }`}
                         >
                             {opt.label}
                         </button>
@@ -287,7 +423,7 @@ function MoveCatalogSection({
                                             key={move.id}
                                             move={move}
                                             isChecked={checked}
-                                            disabled={!checked && isAtLimit}
+                                            disabled={false}
                                             onToggle={onToggleMove}
                                         />
                                     );
@@ -312,13 +448,10 @@ export function PokemonActionModal({
     onConfirmUpdateSlot,
 }: PokemonActionModalProps) {
     const [movesList, setMovesList] = useState<PokemonMoveOption[]>([]);
-    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [slotIds, setSlotIds] = useState<Array<string | null>>(buildEmptySlots);
     const [search, setSearch] = useState("");
     const [groupBy, setGroupBy] = useState<GroupByMode>("elementType");
-    const [isActiveSetVisible, setIsActiveSetVisible] = useState(true);
-
-    const dialogScrollRef = useRef<HTMLDivElement | null>(null);
-    const activeSetRef = useRef<HTMLElement | null>(null);
+    const [pendingMove, setPendingMove] = useState<PokemonMoveOption | null>(null);
 
     const summary = useMemo(
         () => (pokemon ? extractSummary(pokemon) : { types: [], stats: [] }),
@@ -328,9 +461,9 @@ export function PokemonActionModal({
     useEffect(() => {
         if (!pokemon) {
             setMovesList([]);
-            setSelectedIds([]);
+            setSlotIds(buildEmptySlots());
             setSearch("");
-            setIsActiveSetVisible(true);
+            setPendingMove(null);
             return;
         }
 
@@ -342,84 +475,101 @@ export function PokemonActionModal({
                 : base.slice(0, MAX_MOVES).map((m) => m.id);
 
         setSearch("");
+        setPendingMove(null);
         setMovesList(base);
-        setSelectedIds(seedIds);
+        setSlotIds(fillSlotsFromIds(seedIds));
 
         enrichMovesWithApiDetails(base)
             .then((enriched) => {
                 if (cancelled || !Array.isArray(enriched) || enriched.length === 0) return;
                 setMovesList(enriched);
                 const validIds = new Set(enriched.map((m) => m.id));
-                setSelectedIds((prev) => {
-                    const source = prev.length > 0 ? prev : seedIds;
-                    const kept = source.filter((id) => validIds.has(id)).slice(0, MAX_MOVES);
-                    return kept.length > 0 ? kept : enriched.slice(0, MAX_MOVES).map((m) => m.id);
+                setSlotIds((prev) => {
+                    const hasAny = prev.some((id) => id !== null);
+                    const source = hasAny ? prev : fillSlotsFromIds(seedIds);
+                    const mapped = source.map((id) => (id && validIds.has(id) ? id : null));
+                    return mapped.some((id) => id !== null)
+                        ? mapped
+                        : fillSlotsFromIds(enriched.slice(0, MAX_MOVES).map((m) => m.id));
                 });
             })
-            .catch(() => { });
+            .catch(() => {});
 
         return () => {
             cancelled = true;
         };
     }, [pokemon, initialMoveIds]);
 
+    const movesById = useMemo(() => {
+        const map = new Map<string, PokemonMoveOption>();
+        movesList.forEach((m) => map.set(m.id, m));
+        return map;
+    }, [movesList]);
+
     const grouped = useMemo(() => {
         const q = search.trim().toLowerCase();
         const filtered = q
             ? movesList.filter(
-                (m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)
-            )
+                  (m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)
+              )
             : movesList;
         return buildGroups(filtered, groupBy);
     }, [movesList, search, groupBy]);
 
-    const toggleMove = useCallback((id: string) => {
-        setSelectedIds((prev) => {
-            if (prev.includes(id)) return prev.filter((x) => x !== id);
-            return prev.length >= MAX_MOVES ? prev : [...prev, id];
+    const selectedSet = useMemo(() => {
+        const set = new Set<string>();
+        slotIds.forEach((id) => {
+            if (id) set.add(id);
         });
-    }, []);
+        return set;
+    }, [slotIds]);
 
-    const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-    const chosenMoves = useMemo(
-        () => movesList.filter((m) => selectedSet.has(m.id)).slice(0, MAX_MOVES),
-        [movesList, selectedSet]
+    const slots = useMemo(
+        () => slotIds.map((id) => (id ? movesById.get(id) ?? null : null)),
+        [slotIds, movesById]
     );
 
-    useEffect(() => {
-        const rootEl = dialogScrollRef.current;
-        const targetEl = activeSetRef.current;
+    const chosenMoves = useMemo(
+        () => slots.filter((m): m is PokemonMoveOption => m !== null),
+        [slots]
+    );
 
-        if (!pokemon || !rootEl || !targetEl) {
-            setIsActiveSetVisible(true);
-            return;
-        }
-
-        const observer = new IntersectionObserver(
-            (entries) => {
-                const entry = entries[0];
-                if (entry) {
-                    setIsActiveSetVisible(entry.isIntersecting);
-                }
-            },
-            {
-                root: rootEl,
-                threshold: 0.05,
+    const handleMoveCardClick = useCallback(
+        (id: string) => {
+            if (selectedSet.has(id)) {
+                setSlotIds((prev) => prev.map((slotId) => (slotId === id ? null : slotId)));
+                return;
             }
-        );
+            const found = movesById.get(id);
+            if (found) {
+                setPendingMove(found);
+            }
+        },
+        [selectedSet, movesById]
+    );
 
-        observer.observe(targetEl);
-        return () => observer.disconnect();
-    }, [pokemon, chosenMoves.length, movesList.length]);
+    const handleRemoveMove = useCallback((id: string) => {
+        setSlotIds((prev) => prev.map((slotId) => (slotId === id ? null : slotId)));
+    }, []);
 
-    function scrollToActiveSet() {
-        activeSetRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+    const handleAssignToSlot = useCallback(
+        (targetSlotIdx: number) => {
+            if (!pendingMove) return;
+            setSlotIds((prev) => {
+                const next = prev.map((slotId) =>
+                    slotId === pendingMove.id ? null : slotId
+                );
+                next[targetSlotIdx] = pendingMove.id;
+                return next;
+            });
+            setPendingMove(null);
+        },
+        [pendingMove]
+    );
 
     if (!pokemon) return null;
 
     const spriteUrl = getPokemonSprite(pokemon);
-    const slots = Array.from({ length: MAX_MOVES }, (_, i) => chosenMoves[i] ?? null);
     const isEditingSlot =
         typeof slotIndex === "number" && slotIndex >= 0 && Boolean(onConfirmUpdateSlot);
 
@@ -435,9 +585,9 @@ export function PokemonActionModal({
     }
 
     function handleRandomize() {
-        if (!movesList.length) return setSelectedIds([]);
+        if (!movesList.length) return setSlotIds(buildEmptySlots());
         const shuffled = [...movesList].sort(() => Math.random() - 0.5);
-        setSelectedIds(shuffled.slice(0, MAX_MOVES).map((m) => m.id));
+        setSlotIds(fillSlotsFromIds(shuffled.slice(0, MAX_MOVES).map((m) => m.id)));
     }
 
     return (
@@ -446,69 +596,18 @@ export function PokemonActionModal({
             role="presentation"
         >
             <div
-                ref={dialogScrollRef}
                 role="dialog"
                 aria-modal="true"
                 aria-label={`Opções de ${pokemon.name}`}
                 className="relative max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900 p-5 text-sm text-slate-100 shadow-2xl"
             >
-                {!isActiveSetVisible && (
-                    <div className="sticky top-0 z-20 mb-3 rounded-xl border border-sky-500/30 bg-slate-950/95 p-3 shadow-xl backdrop-blur">
-                        <div className="mb-2 flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold uppercase tracking-wider text-sky-300">
-                                Golpes Ativos no Set ({chosenMoves.length}/{MAX_MOVES})
-                            </span>
-                            <button
-                                type="button"
-                                onClick={scrollToActiveSet}
-                                className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1 text-xs font-semibold text-slate-200 transition-colors hover:border-sky-400 hover:text-white"
-                            >
-                                Ir ao Set
-                            </button>
-                        </div>
-
-                        {chosenMoves.length === 0 ? (
-                            <p className="rounded-lg border border-dashed border-slate-800 bg-slate-900/50 px-3 py-2 text-xs text-slate-400">
-                                Nenhum golpe selecionado no momento.
-                            </p>
-                        ) : (
-                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                {chosenMoves.map((move, idx) => {
-                                    const theme = getMoveTheme(move);
-                                    return (
-                                        <button
-                                            key={`floating-${move.id}-${idx}`}
-                                            type="button"
-                                            onClick={() => toggleMove(move.id)}
-                                            title="Clique para remover este golpe"
-                                            className={`flex cursor-pointer flex-col justify-between gap-1.5 rounded-lg border px-3 py-2 text-left transition-opacity hover:opacity-85 ${theme.border} ${theme.cardSelectedBg}`}
-                                        >
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="truncate text-sm font-bold capitalize text-white">
-                                                    {move.name}
-                                                </span>
-                                                <MoveBadges move={move} />
-                                            </div>
-                                            <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
-                                                <span>{formatMeta(move)}</span>
-                                                <span className="ml-auto font-semibold text-rose-200">
-                                                    Remover
-                                                </span>
-                                            </div>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </div>
-                )}
-
                 <header className="flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
                     <span
-                        className={`inline-block rounded px-3 py-1 text-xs font-bold uppercase ${targetSide === "player"
+                        className={`inline-block rounded px-3 py-1 text-xs font-bold uppercase ${
+                            targetSide === "player"
                                 ? "bg-sky-500/20 text-sky-300"
                                 : "bg-rose-500/20 text-rose-300"
-                            }`}
+                        }`}
                     >
                         {targetSide === "player" ? "Seu Time" : "Adversário"}
                     </span>
@@ -545,12 +644,11 @@ export function PokemonActionModal({
                 />
 
                 <ActiveMoveSetSection
-                    sectionRef={activeSetRef}
-                    chosenMoves={chosenMoves}
+                    chosenCount={chosenMoves.length}
                     slots={slots}
                     hasMoves={movesList.length > 0}
                     onRandomize={handleRandomize}
-                    onRemoveMove={toggleMove}
+                    onRemoveMove={handleRemoveMove}
                 />
 
                 <MoveCatalogSection
@@ -559,10 +657,16 @@ export function PokemonActionModal({
                     groupBy={groupBy}
                     search={search}
                     selectedSet={selectedSet}
-                    isAtLimit={selectedIds.length >= MAX_MOVES}
                     onSelectGroup={setGroupBy}
                     onSearchChange={setSearch}
-                    onToggleMove={toggleMove}
+                    onToggleMove={handleMoveCardClick}
+                />
+
+                <SlotPickerModal
+                    pendingMove={pendingMove}
+                    slots={slots}
+                    onSelectSlot={handleAssignToSlot}
+                    onClose={() => setPendingMove(null)}
                 />
             </div>
         </div>

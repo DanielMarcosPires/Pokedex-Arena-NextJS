@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { PartySlotsPreview, type SelectablePokemon } from "./PartySlotsPreview";
 import { PokemonActionModal, type PokemonMoveOption } from "./PokemonActionModal";
 
@@ -52,16 +52,34 @@ export function TeamBuilderPanel({
     onStartBattle,
 }: TeamBuilderPanelProps) {
     const [targetSide, setTargetSide] = useState<"player" | "enemy">("player");
-    const [search, setSearch] = useState("");
+    const [pickerSide, setPickerSide] = useState<"player" | "enemy" | null>(null);
+    const [pickerSearch, setPickerSearch] = useState("");
     const [inspectedPokemon, setInspectedPokemon] = useState<SelectablePokemon | null>(null);
 
-    const activeTeam = targetSide === "player" ? playerTeam : enemyTeam;
+    const activeSideForModal = pickerSide ?? targetSide;
+    const activeTeam = activeSideForModal === "player" ? playerTeam : enemyTeam;
     const isTeamFull = activeTeam.length >= maxSlots;
     const canStart = playerTeam.length > 0 && enemyTeam.length > 0 && !startingBattle;
 
-    const filteredPool = pool.filter((p) =>
-        p.name.toLowerCase().includes(search.trim().toLowerCase())
-    );
+    const filteredPool = useMemo(() => {
+        const q = pickerSearch.trim().toLowerCase();
+        if (!q) return pool;
+        return pool.filter((p) => p.name.toLowerCase().includes(q));
+    }, [pool, pickerSearch]);
+
+    function openSlotPicker(side: "player" | "enemy") {
+        const sideTeam = side === "player" ? playerTeam : enemyTeam;
+        if (sideTeam.length >= maxSlots || pool.length === 0) return;
+        setTargetSide(side);
+        setPickerSide(side);
+        setPickerSearch("");
+    }
+
+    function closeAllModals() {
+        setPickerSide(null);
+        setPickerSearch("");
+        setInspectedPokemon(null);
+    }
 
     return (
         <div className="mx-auto w-full max-w-350 space-y-4 px-2 py-2 text-slate-100">
@@ -71,7 +89,7 @@ export function TeamBuilderPanel({
                         Preparação da Batalha
                     </h2>
                     <p className="text-xs text-slate-400">
-                        Escolha os Pokémon do seu time e do adversário ou use o sorteio aleatório.
+                        Clique em um slot vazio para escolher um Pokémon e configurar seus golpes.
                     </p>
                 </div>
 
@@ -137,6 +155,7 @@ export function TeamBuilderPanel({
                     selectedTeam={playerTeam}
                     teamMoves={playerMovesBySlot}
                     maxSlots={maxSlots}
+                    onEmptySlotClick={() => openSlotPicker("player")}
                     onRemoveAt={(idx) => onRemovePokemon("player", idx)}
                     onUpdateMovesAt={(idx, moves) => onUpdateMoves?.("player", idx, moves)}
                 />
@@ -147,64 +166,95 @@ export function TeamBuilderPanel({
                     selectedTeam={enemyTeam}
                     teamMoves={enemyMovesBySlot}
                     maxSlots={maxSlots}
+                    onEmptySlotClick={() => openSlotPicker("enemy")}
                     onRemoveAt={(idx) => onRemovePokemon("enemy", idx)}
                     onUpdateMovesAt={(idx, moves) => onUpdateMoves?.("enemy", idx, moves)}
                 />
             </div>
 
-            <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                        Adicionando para:{" "}
-                        <strong className={targetSide === "player" ? "text-sky-300" : "text-rose-300"}>
-                            {targetSide === "player" ? "Seu Time" : "Adversário"}
-                        </strong>
-                    </span>
-
-                    <input
-                        type="text"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        placeholder="Buscar Pokémon..."
-                        className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none sm:w-60"
-                    />
-                </div>
-
-                <div className="grid max-h-95 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-4 md:grid-cols-6">
-                    {filteredPool.map((poke, idx) => {
-                        const spriteUrl = getPokeSprite(poke);
-
-                        return (
-                            <button
-                                key={`${poke.id ?? poke.name}-${idx}`}
-                                type="button"
-                                disabled={isTeamFull}
-                                onClick={() => setInspectedPokemon(poke)}
-                                className="flex flex-col items-center rounded border border-slate-800 bg-slate-800/60 p-2.5 text-center transition hover:border-sky-400/70 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
-                            >
-                                {spriteUrl && (
-                                    <img
-                                        src={spriteUrl}
-                                        alt={poke.name}
-                                        className="h-36 w-36 object-contain"
-                                    />
-                                )}
-                                <span className="mt-1.5 w-full truncate text-lg capitalize text-white">
-                                    {poke.name}
+            {pickerSide && !inspectedPokemon && (
+                <div
+                    className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/85 p-4"
+                    role="presentation"
+                >
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="Escolher Pokémon para o slot"
+                        className="flex max-h-[85vh] w-full max-w-4xl flex-col rounded-2xl border border-slate-700/80 bg-slate-900 p-5 text-slate-100 shadow-2xl"
+                    >
+                        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                            <div>
+                                <span
+                                    className={`inline-block rounded px-2.5 py-0.5 text-xs font-bold uppercase ${
+                                        pickerSide === "player"
+                                            ? "bg-sky-500/20 text-sky-300"
+                                            : "bg-rose-500/20 text-rose-300"
+                                    }`}
+                                >
+                                    {pickerSide === "player" ? "Seu Time" : "Adversário"}
                                 </span>
-                            </button>
-                        );
-                    })}
-                </div>
+                                <h3 className="mt-1 text-lg font-bold text-white">
+                                    Selecione um Pokémon
+                                </h3>
+                            </div>
 
-                <PokemonActionModal
-                    pokemon={inspectedPokemon}
-                    targetSide={targetSide}
-                    isTeamFull={isTeamFull}
-                    onClose={() => setInspectedPokemon(null)}
-                    onConfirmAdd={(poke, chosenMoves) => onAddPokemon(targetSide, poke, chosenMoves)}
-                />
-            </div>
+                            <button
+                                type="button"
+                                onClick={closeAllModals}
+                                className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-sm font-semibold text-slate-300 transition hover:bg-slate-700"
+                            >
+                                Fechar
+                            </button>
+                        </div>
+
+                        <input
+                            type="text"
+                            value={pickerSearch}
+                            onChange={(e) => setPickerSearch(e.target.value)}
+                            placeholder="Buscar Pokémon pelo nome..."
+                            autoFocus
+                            className="mb-4 w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-400 outline-none focus:border-sky-400"
+                        />
+
+                        <div className="grid grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3 md:grid-cols-4">
+                            {filteredPool.map((poke, idx) => {
+                                const spriteUrl = getPokeSprite(poke);
+                                return (
+                                    <button
+                                        key={`${poke.id ?? poke.name}-${idx}`}
+                                        type="button"
+                                        onClick={() => setInspectedPokemon(poke)}
+                                        className="flex flex-col items-center rounded-xl border border-slate-800 bg-slate-800/60 p-3 text-center transition hover:border-sky-400/70 hover:bg-slate-800"
+                                    >
+                                        {spriteUrl && (
+                                            <img
+                                                src={spriteUrl}
+                                                alt={poke.name}
+                                                className="h-24 w-24 object-contain"
+                                            />
+                                        )}
+                                        <span className="mt-2 w-full truncate text-sm font-semibold capitalize text-white">
+                                            {poke.name}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            <PokemonActionModal
+                pokemon={inspectedPokemon}
+                targetSide={activeSideForModal}
+                isTeamFull={isTeamFull}
+                onClose={closeAllModals}
+                onConfirmAdd={(poke, chosenMoves) => {
+                    onAddPokemon(activeSideForModal, poke, chosenMoves);
+                    closeAllModals();
+                }}
+            />
         </div>
     );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { PokemonActionModal, type PokemonMoveOption } from "./PokemonActionModal";
 
 export interface SelectablePokemon {
@@ -17,6 +17,7 @@ interface PartySlotsPreviewProps {
     selectedTeam: SelectablePokemon[];
     teamMoves?: PokemonMoveOption[][];
     maxSlots?: number;
+    onEmptySlotClick?: (index: number) => void;
     onRemoveAt: (index: number) => void;
     onUpdateMovesAt?: (index: number, moves: PokemonMoveOption[]) => void;
 }
@@ -55,6 +56,7 @@ export function PartySlotsPreview({
     selectedTeam,
     teamMoves,
     maxSlots = 6,
+    onEmptySlotClick,
     onRemoveAt,
     onUpdateMovesAt,
 }: PartySlotsPreviewProps) {
@@ -63,10 +65,15 @@ export function PartySlotsPreview({
     const inspectedPoke =
         selectedSlotIndex !== null ? selectedTeam[selectedSlotIndex] ?? null : null;
 
-    const initialMoveIds =
+    const slotMovesKey =
         selectedSlotIndex !== null
-            ? teamMoves?.[selectedSlotIndex]?.map((m) => m.id) ?? []
-            : [];
+            ? (teamMoves?.[selectedSlotIndex]?.map((m) => m.id).join("|") ?? "")
+            : "";
+
+    const initialMoveIds = useMemo(() => {
+        if (selectedSlotIndex === null) return [];
+        return teamMoves?.[selectedSlotIndex]?.map((m) => m.id) ?? [];
+    }, [selectedSlotIndex, slotMovesKey, teamMoves]);
 
     function handleConfirmUpdateSlot(
         _targetSide: "player" | "enemy",
@@ -96,59 +103,83 @@ export function PartySlotsPreview({
 
                     if (!poke) {
                         return (
-                            <div
+                            <button
                                 key={`empty-slot-${idx}`}
-                                className="flex min-h-48 w-full flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-950/60 p-4 text-center"
+                                type="button"
+                                onClick={() => onEmptySlotClick?.(idx)}
+                                title={`Adicionar Pokémon no Slot ${idx + 1}`}
+                                className={`group flex min-h-48 w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-950/60 p-4 text-center transition-all duration-150 hover:-translate-y-0.5 hover:bg-slate-900/80 focus-visible:outline-none focus-visible:ring-2 ${
+                                    isEnemy
+                                        ? "hover:border-rose-400/70 focus-visible:ring-rose-400"
+                                        : "hover:border-sky-400/70 focus-visible:ring-sky-400"
+                                }`}
                             >
                                 <PokeballWatermark
                                     topColor={pokeballAccent}
-                                    className="mb-2 h-10 w-10 text-slate-600/50"
+                                    className="mb-2 h-10 w-10 text-slate-600/50 transition-transform duration-150 group-hover:scale-105 group-hover:text-slate-400"
                                 />
-                                <span className="text-base font-bold text-slate-600">
+                                <span className="text-base font-bold text-slate-600 transition-colors group-hover:text-slate-300">
                                     Slot {idx + 1}
                                 </span>
-                            </div>
+                                <span className="mt-1 text-xs font-medium text-slate-500 opacity-80 transition-opacity group-hover:opacity-100">
+                                    + Escolher Pokémon
+                                </span>
+                            </button>
                         );
                     }
 
                     const spriteUrl = getSlotSprite(poke);
 
                     return (
-                        <button
+                        <div
                             key={`${poke.id ?? poke.name}-${idx}`}
-                            type="button"
-                            onClick={() => setSelectedSlotIndex(idx)}
-                            title="Clique para abrir o sumário e editar golpes"
-                            className={`group flex min-h-48 w-full cursor-pointer flex-col items-center justify-between gap-3 rounded-xl border bg-linear-to-b from-slate-800 to-slate-900 px-4 py-4 text-center shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:from-slate-700 hover:to-slate-800 hover:shadow-md active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 ${
+                            className={`relative flex min-h-48 w-full flex-col items-center justify-between gap-3 rounded-xl border bg-linear-to-b from-slate-800 to-slate-900 px-4 py-4 text-center shadow-sm transition-all duration-150 ${
                                 isEnemy
-                                    ? "border-rose-500/35 hover:border-rose-400 hover:shadow-rose-950/50 focus-visible:ring-rose-400"
-                                    : "border-sky-500/35 hover:border-sky-400 hover:shadow-sky-950/50 focus-visible:ring-sky-400"
+                                    ? "border-rose-500/35 hover:border-rose-400"
+                                    : "border-sky-500/35 hover:border-sky-400"
                             }`}
                         >
-                            {spriteUrl && (
-                                <img
-                                    src={spriteUrl}
-                                    alt={poke.name}
-                                    style={{ width: "76px", height: "76px" }}
-                                    className="shrink-0 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.5)] transition-transform duration-150 group-hover:scale-105"
-                                />
-                            )}
+                            <button
+                                type="button"
+                                onClick={() => onRemoveAt(idx)}
+                                title="Remover Pokémon deste slot"
+                                aria-label={`Remover ${poke.name}`}
+                                className="absolute right-2 top-2 z-10 cursor-pointer rounded-md border border-slate-700/80 bg-slate-900/85 px-2 py-0.5 text-xs font-bold text-slate-400 transition hover:border-rose-400/60 hover:bg-rose-500/20 hover:text-rose-200"
+                            >
+                                ×
+                            </button>
 
-                            <div className="flex w-full flex-col items-center gap-2">
-                                <span className="block w-full truncate text-sm font-bold capitalize leading-tight text-white">
-                                    {poke.name}
-                                </span>
-                                <span
-                                    className={`inline-flex items-center rounded-md border px-3.5 py-1.5 text-sm font-semibold leading-normal transition-colors ${
-                                        isEnemy
-                                            ? "border-rose-400/40 bg-rose-500/20 text-rose-100 group-hover:border-rose-300 group-hover:bg-rose-500/30 group-hover:text-white"
-                                            : "border-sky-400/40 bg-sky-500/20 text-sky-100 group-hover:border-sky-300 group-hover:bg-sky-500/30 group-hover:text-white"
-                                    }`}
-                                >
-                                    Sumário
-                                </span>
-                            </div>
-                        </button>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedSlotIndex(idx)}
+                                title="Clique para abrir o sumário e editar golpes"
+                                className="group flex w-full flex-1 cursor-pointer flex-col items-center justify-between gap-3 focus-visible:outline-none"
+                            >
+                                {spriteUrl && (
+                                    <img
+                                        src={spriteUrl}
+                                        alt={poke.name}
+                                        style={{ width: "76px", height: "76px" }}
+                                        className="shrink-0 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.5)] transition-transform duration-150 group-hover:scale-105"
+                                    />
+                                )}
+
+                                <div className="flex w-full flex-col items-center gap-2">
+                                    <span className="block w-full truncate text-sm font-bold capitalize leading-tight text-white">
+                                        {poke.name}
+                                    </span>
+                                    <span
+                                        className={`inline-flex items-center rounded-md border px-3.5 py-1.5 text-sm font-semibold leading-normal transition-colors ${
+                                            isEnemy
+                                                ? "border-rose-400/40 bg-rose-500/20 text-rose-100 group-hover:border-rose-300 group-hover:bg-rose-500/30 group-hover:text-white"
+                                                : "border-sky-400/40 bg-sky-500/20 text-sky-100 group-hover:border-sky-300 group-hover:bg-sky-500/30 group-hover:text-white"
+                                        }`}
+                                    >
+                                        Sumário
+                                    </span>
+                                </div>
+                            </button>
+                        </div>
                     );
                 })}
             </div>
