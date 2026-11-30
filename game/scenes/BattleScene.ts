@@ -30,11 +30,11 @@ type BattlePhase = "choosing" | "executing" | "switching" | "finished";
 export type CanvasPokeballState = "available" | "active" | "fainted" | "empty";
 
 const MAX_PARTY_SLOTS = 6;
-const INTRO_VIGNETTE_DURATION = 5; // 00:05 até abrir a vinheta
+const INTRO_VIGNETTE_DURATION = 3; // 00:05 até abrir a vinheta
 
 // Ajuste loopStart (e loopEnd, se quiser) com o ponto exato do áudio em segundos
 const BATTLE_1V1_MUSIC = {
-    src: "/audio/Battle_1v1.m4a",
+    src: "/audio/Battle_1v1.mp3",
     volume: 0.50,
     startAt: 0,
     loopStart: 11,     // 00:11 em segundos
@@ -51,6 +51,12 @@ const VICTORY_MUSIC = {
     volume: 0.15,
     loopStart: 0,
     loopEnd: undefined as number | undefined,
+};
+
+const HIT_SOUND_EFFECTS = {
+    superEffective: "/audio/Sounds_Effects/hit-super-effective.mp3",
+    normal: "/audio/Sounds_Effects/Hit Normal Damage.mp3",
+    weak: "/audio/Sounds_Effects/Hit Weak Not Very Effective.mp3",
 };
 
 const DEFAULT_MOVE: BattleMove = {
@@ -140,6 +146,26 @@ export class BattleScene implements Scene {
             loopStart: BATTLE_1V1_MUSIC.loopStart,
             loopEnd: BATTLE_1V1_MUSIC.loopEnd,
         });
+    }
+
+    private playSoundEffect(src: string, volume = 0.8): void {
+        if (typeof Audio === "undefined" || !src) return;
+        const sfx = new Audio(encodeURI(src));
+        sfx.volume = Math.max(0, Math.min(1, volume));
+        void sfx.play().catch(() => {
+            // Ignora bloqueio de autoplay se ocorrer antes da interação do usuário
+        });
+    }
+
+    private playHitEffectivenessSound(effectiveness: number): void {
+        if (effectiveness <= 0) return;
+        if (effectiveness > 1) {
+            this.playSoundEffect(HIT_SOUND_EFFECTS.superEffective, 0.9);
+        } else if (effectiveness < 1) {
+            this.playSoundEffect(HIT_SOUND_EFFECTS.weak, 0.8);
+        } else {
+            this.playSoundEffect(HIT_SOUND_EFFECTS.normal, 0.7);
+        }
     }
 
     async init(): Promise<void> {
@@ -337,6 +363,10 @@ export class BattleScene implements Scene {
         } else {
             defender.currentHp = Math.max(0, defender.currentHp - result.damage);
             this.shake[defenderSide] = move.power >= 80 ? 0.45 : 0.3;
+
+            if (result.damage > 0) {
+                this.playHitEffectivenessSound(result.effectiveness);
+            }
 
             const parts: string[] = [
                 `${attacker.name} causou ${result.damage} de dano em ${defenderLabel}!`,
