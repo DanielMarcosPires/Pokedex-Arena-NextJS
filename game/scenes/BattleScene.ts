@@ -2,6 +2,8 @@ import type { Scene } from "@/game/engine/scene/Scene";
 import type { Engine } from "@/game/engine/core/Engine";
 import { AssetLoader } from "@/game/engine/graphics/AssetLoader";
 import {
+    applyEndOfTurnStatusDamage,
+    checkCanActBeforeMove,
     clearTurnProtection,
     createProtectionTracker,
     getMoveTurnOrder,
@@ -25,12 +27,17 @@ import { BattleSide, renderBattleScene, RenderedMoveEffect } from "../battle/Bat
 import { BattleMusicController } from "../battle/BattleMusic";
 import { renderBattleVignette } from "../battle/BattleIntroVignette";
 import { renderBattleVictoryVignette } from "../battle/BattleVictoryVignette";
+import {
+    playHitEffectivenessAudio,
+    playMoveAudio,
+    playStatusAudio,
+} from "../battle/BattleSoundEffects";
 
 type BattlePhase = "choosing" | "executing" | "switching" | "finished";
 export type CanvasPokeballState = "available" | "active" | "fainted" | "empty";
 
 const MAX_PARTY_SLOTS = 6;
-const INTRO_VIGNETTE_DURATION = 3; // 00:05 até abrir a vinheta
+const INTRO_VIGNETTE_DURATION = 2; // 00:02 até abrir a vinheta
 
 // Ajuste loopStart (e loopEnd, se quiser) com o ponto exato do áudio em segundos
 const BATTLE_1V1_MUSIC = {
@@ -51,12 +58,6 @@ const VICTORY_MUSIC = {
     volume: 0.15,
     loopStart: 0,
     loopEnd: undefined as number | undefined,
-};
-
-const HIT_SOUND_EFFECTS = {
-    superEffective: "/audio/Sounds_Effects/hit-super-effective.mp3",
-    normal: "/audio/Sounds_Effects/Hit Normal Damage.mp3",
-    weak: "/audio/Sounds_Effects/Hit Weak Not Very Effective.mp3",
 };
 
 const DEFAULT_MOVE: BattleMove = {
@@ -148,26 +149,6 @@ export class BattleScene implements Scene {
         });
     }
 
-    private playSoundEffect(src: string, volume = 0.8): void {
-        if (typeof Audio === "undefined" || !src) return;
-        const sfx = new Audio(encodeURI(src));
-        sfx.volume = Math.max(0, Math.min(1, volume));
-        void sfx.play().catch(() => {
-            // Ignora bloqueio de autoplay se ocorrer antes da interação do usuário
-        });
-    }
-
-    private playHitEffectivenessSound(effectiveness: number): void {
-        if (effectiveness <= 0) return;
-        if (effectiveness > 1) {
-            this.playSoundEffect(HIT_SOUND_EFFECTS.superEffective, 0.9);
-        } else if (effectiveness < 1) {
-            this.playSoundEffect(HIT_SOUND_EFFECTS.weak, 0.8);
-        } else {
-            this.playSoundEffect(HIT_SOUND_EFFECTS.normal, 0.7);
-        }
-    }
-
     async init(): Promise<void> {
         this.resetBattleState();
         this.startBattleMusic();
@@ -225,6 +206,12 @@ export class BattleScene implements Scene {
             [
                 { duration: 0.6, execute: () => { } },
                 ...this.buildAttackSteps("enemy", enemyMove),
+                {
+                    duration: 0.5,
+                    execute: () => {
+                        this.applyEndOfTurnStatus();
+                    },
+                },
                 { duration: 0.01, execute: () => this.endTurnProtection() },
                 this.buildReturnStep(),
             ],
@@ -235,6 +222,30 @@ export class BattleScene implements Scene {
     private endTurnProtection(): void {
         clearTurnProtection(this.protection.player);
         clearTurnProtection(this.protection.enemy);
+    }
+
+    private applyEndOfTurnStatus(): boolean {
+        const sides: BattleSide[] = ["player", "enemy"];
+
+        for (const side of sides) {
+            const combatant = side === "player" ? this.player : this.enemy;
+            if (!combatant || combatant.currentHp <= 0) continue;
+
+            const statusResult = applyEndOfTurnStatusDamage(combatant);
+            if (!statusResult) continue;
+
+            this.shake[side] = 0.25;
+            playStatusAudio(statusResult.status, 0.85);
+            this.statusMessage = statusResult.message;
+            this.emitBattleState();
+
+            if (combatant.currentHp <= 0) {
+                this.handleFaint(side);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private buildReturnStep() {
@@ -256,6 +267,9 @@ export class BattleScene implements Scene {
             setStatusMessage: (msg: string) => (this.statusMessage = msg),
             setAttackTimer: (side: BattleSide, duration: number) => (this.attackTimer[side] = duration),
             setActiveMoveEffect: (effect: RenderedMoveEffect | null) => (this.activeMoveEffect = effect),
+            onStartMove: (_side: BattleSide, _atk: BattleCombatant, m: BattleMove) => {
+                playMoveAudio(m, 0.8);
+            },
             onApplyResult: (
                 defSide: BattleSide,
                 atk: BattleCombatant,
@@ -301,6 +315,12 @@ export class BattleScene implements Scene {
             [
                 ...this.buildAttackSteps(firstSide, firstSide === "player" ? playerMove : enemyMove),
                 ...this.buildAttackSteps(secondSide, secondSide === "player" ? playerMove : enemyMove),
+                {
+                    duration: 0.5,
+                    execute: () => {
+                        this.applyEndOfTurnStatus();
+                    },
+                },
                 this.buildReturnStep(),
             ],
             true
@@ -315,6 +335,17 @@ export class BattleScene implements Scene {
         move: BattleMove,
         defenderLabel: string
     ): void {
+        if (attacker.currentHp <= 0 || defender.currentHp <= 0) {
+            return;
+        }
+
+        const preMove = checkCanActBeforeMove(attacker);
+        if (!preMove.canAct) {
+            this.statusMessage = preMove.message ?? `${attacker.name} não conseguiu agir!`;
+            this.emitBattleState();
+            return;
+        }
+
         const attackerTracker = this.protection[attackerSide];
         const defenderTracker = this.protection[defenderSide];
         const moveSlug = (move.name || "").trim().toLowerCase();
@@ -357,20 +388,31 @@ export class BattleScene implements Scene {
                 );
                 parts.push(`${attacker.name} recuperou ${result.healedAmount} HP!`);
             }
+            if (result.appliedStatus) {
+                playStatusAudio(result.appliedStatus, 0.85);
+            }
+            if (result.statusReason) {
+                parts.push(result.statusReason);
+            }
             this.statusMessage = parts.join(" ");
         } else if (result.effectiveness === 0) {
             this.statusMessage = `Não teve efeito em ${defenderLabel}!`;
         } else {
             defender.currentHp = Math.max(0, defender.currentHp - result.damage);
-            this.shake[defenderSide] = move.power >= 80 ? 0.45 : 0.3;
+            this.shake[defenderSide] = result.isCritical
+                ? 0.5
+                : move.power >= 80
+                    ? 0.45
+                    : 0.3;
 
             if (result.damage > 0) {
-                this.playHitEffectivenessSound(result.effectiveness);
+                playHitEffectivenessAudio(result.effectiveness, 0.8);
             }
 
             const parts: string[] = [
                 `${attacker.name} causou ${result.damage} de dano em ${defenderLabel}!`,
             ];
+            if (result.isCritical) parts.push("Golpe crítico!");
             if (result.effectiveness > 1) parts.push("É super efetivo!");
             else if (result.effectiveness < 1) parts.push("Não é muito efetivo...");
 
@@ -385,14 +427,25 @@ export class BattleScene implements Scene {
                 parts.push(`${attacker.name} recuperou ${result.healedAmount} HP!`);
             }
             if (result.recoilDamage) {
+                attacker.currentHp = Math.max(0, attacker.currentHp - result.recoilDamage);
                 parts.push(`${attacker.name} sofreu ${result.recoilDamage} de recuo!`);
+            }
+            if (result.appliedStatus) {
+                playStatusAudio(result.appliedStatus, 0.85);
+            }
+            if (result.statusReason) {
+                parts.push(result.statusReason);
             }
 
             this.statusMessage = parts.join(" ");
         }
 
         this.emitBattleState();
-        if (defender.currentHp <= 0) this.handleFaint(defenderSide);
+        if (defender.currentHp <= 0) {
+            this.handleFaint(defenderSide);
+        } else if (attacker.currentHp <= 0) {
+            this.handleFaint(attackerSide);
+        }
     }
 
     private handleFaint(faintedSide: BattleSide): void {

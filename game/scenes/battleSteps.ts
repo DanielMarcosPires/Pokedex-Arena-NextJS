@@ -13,7 +13,7 @@ function getStepArenaLayout(width: number, height: number): {
     return {
         playerPos: { x: 150, y: arenaHeight - 72 },
         enemyPos: { x: width - 165, y: 126 },
-    };  
+    };
 }
 
 export interface AttackStepContext {
@@ -21,6 +21,11 @@ export interface AttackStepContext {
     setStatusMessage: (msg: string) => void;
     setAttackTimer: (side: BattleSide, duration: number) => void;
     setActiveMoveEffect: (effect: RenderedMoveEffect | null) => void;
+    onStartMove?: (
+        actorSide: BattleSide,
+        attacker: BattleCombatant,
+        move: BattleMove
+    ) => void;
     onApplyResult: (
         defenderSide: BattleSide,
         attacker: BattleCombatant,
@@ -93,6 +98,7 @@ export function createAttackSteps(
                     ctx.setActiveMoveEffect(null);
                 }
 
+                ctx.onStartMove?.(actorSide, attacker, move);
                 ctx.setStatusMessage(`${attacker.name} usou ${move.name}!`);
                 ctx.emitState();
             },
