@@ -1,6 +1,6 @@
 "use client";
 
-import type { RefObject } from "react";
+import type { PointerEventHandler, RefObject } from "react";
 
 export type ActiveStatusCondition = "poison" | "bad-poison" | "sleep" | "none" | null | undefined;
 
@@ -36,12 +36,16 @@ export function ActivePokemonStatusBadge({ status }: { status: ActiveStatusCondi
 interface BattleCenterStageProps {
     canvasRef: RefObject<HTMLCanvasElement | null>;
     loading: boolean;
+    loadingMessage?: string;
+    onPointerDown?: PointerEventHandler<HTMLCanvasElement>;
     className?: string;
 }
 
 export function BattleCenterStage({
     canvasRef,
     loading,
+    loadingMessage = "A carregar dados da PokéAPI...",
+    onPointerDown,
     className = "",
 }: BattleCenterStageProps) {
     return (
@@ -51,11 +55,12 @@ export function BattleCenterStage({
                     ref={canvasRef}
                     width={800}
                     height={480}
+                    onPointerDown={onPointerDown}
                     className="block h-full w-full touch-manipulation cursor-pointer object-contain"
                 />
                 {loading && (
                     <div className="absolute inset-0 flex items-center justify-center bg-slate-950/75 text-sm text-slate-200">
-                        A carregar dados da PokéAPI...
+                        {loadingMessage}
                     </div>
                 )}
             </div>

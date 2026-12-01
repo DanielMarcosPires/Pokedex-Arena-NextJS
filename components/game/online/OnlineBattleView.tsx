@@ -1,15 +1,28 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import Image from "next/image";
-import type { BattleCombatant, PartySlotSummary } from "@/game/battle/BattleStats";
+import type { BattleMove } from "@/game/battle/BattleRules";
+import {
+    MAX_PARTY_SIZE,
+    type BattleCombatant,
+    type PartySlotSummary,
+} from "@/game/battle/BattleStats";
+import type {
+    BattleRenderState,
+    BattleTargetOption,
+    RendererPhase,
+} from "@/game/battle/BattleRenderer";
 import type { HudState } from "@/components/game/battle-hud/types";
 import type { SimulatorRequest, SimulatorRequestedMove } from "@/game/battle/pokemonShowdownSimulator";
+import type { CanvasPokeballState } from "@/game/scenes/BattleScene";
+import { OnlineBattleCanvas } from "./OnlineBattleCanvas";
 
 interface OnlineBattleViewProps {
     battleState: HudState;
     request: SimulatorRequest | null;
-    ownParty: BattleCombatant[];
+    ownerParty: BattleCombatant[];
+    guestParty: BattleCombatant[];
+    ruleset: { format: "singles" | "doubles" };
     onSubmitChoice: (choice: string) => Promise<void>;
     onLeave: () => void;
 }
@@ -17,6 +30,8 @@ interface OnlineBattleViewProps {
 interface ChoiceTarget {
     choice: number;
     label: string;
+    side: "player" | "enemy";
+    partyIndex: number;
 }
 
 function getNickname(ident: string): string {
@@ -55,12 +70,13 @@ function getTargets(
     moveTarget: string,
     actorSlot: number,
     ownSide: NonNullable<SimulatorRequest["side"]>["pokemon"],
+    ownPartyIndexes: ReadonlyMap<number, number>,
     opponents: PartySlotSummary[],
     opponentActiveIndexes: number[]
 ): ChoiceTarget[] {
     const targets: ChoiceTarget[] = [];
     const targetFoes = ["normal", "any", "adjacentFoe"].includes(moveTarget);
-    const targetAllies = ["normal", "any", "adjacentAlly", "adjacentAllyOrSelf"].includes(
+    const targetAllies = ["any", "adjacentAlly", "adjacentAllyOrSelf"].includes(
         moveTarget
     );
 
@@ -75,6 +91,8 @@ function getTargets(
             targets.push({
                 choice: -(position + 1),
                 label: member.name,
+                side: "enemy",
+                partyIndex,
             });
         });
     }
@@ -82,16 +100,18 @@ function getTargets(
     if (targetAllies) {
         const sidePokemon = ownSide ?? [];
         sidePokemon
-            .filter((member) => member.active)
-            .forEach((member) => {
+            .forEach((member, requestIndex) => {
+                if (!member.active) return;
                 const position = sidePokemon
-                    .filter((entry) => entry.active)
-                    .indexOf(member);
+                    .slice(0, requestIndex + 1)
+                    .filter((entry) => entry.active).length - 1;
                 const isActor = position === actorSlot;
                 if (moveTarget === "adjacentAlly" && isActor) return;
                 targets.push({
                     choice: position + 1,
                     label: `${getNickname(member.ident)}${isActor ? " (você)" : ""}`,
+                    side: "player",
+                    partyIndex: ownPartyIndexes.get(requestIndex) ?? position,
                 });
             });
     }
@@ -99,79 +119,45 @@ function getTargets(
     return targets;
 }
 
-function PartyCard({
-    title,
-    party,
-    accent,
-}: {
-    title: string;
-    party: PartySlotSummary[];
-    accent: string;
-}) {
-    return (
-        <section className="rounded-xl border border-slate-700 bg-slate-900/80 p-3">
-            <h3 className={`mb-2 text-xs font-black uppercase tracking-wide ${accent}`}>
-                {title}
-            </h3>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {party.map((member) => {
-                    const health = member.maxHp > 0
-                        ? Math.max(0, Math.min(100, (member.currentHp / member.maxHp) * 100))
-                        : 0;
-                    return (
-                        <div
-                            key={`${title}-${member.index}`}
-                            className={`flex items-center gap-2 rounded-lg border p-2 ${
-                                member.isActive
-                                    ? "border-amber-400/50 bg-amber-500/10"
-                                    : "border-slate-800 bg-slate-950/60"
-                            } ${member.fainted ? "opacity-45" : ""}`}
-                        >
-                            <Image
-                                src={member.spriteUrl}
-                                alt=""
-                                width={40}
-                                height={40}
-                                unoptimized
-                                className="h-10 w-10 object-contain"
-                            />
-                            <div className="min-w-0 flex-1">
-                                <p className="truncate text-xs font-bold text-white">
-                                    {member.name}
-                                </p>
-                                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-700">
-                                    <div
-                                        className={`h-full rounded-full ${
-                                            health > 50
-                                                ? "bg-emerald-400"
-                                                : health > 20
-                                                  ? "bg-amber-400"
-                                                  : "bg-red-500"
-                                        }`}
-                                        style={{ width: `${health}%` }}
-                                    />
-                                </div>
-                                <p className="mt-0.5 text-[10px] text-slate-400">
-                                    {member.fainted
-                                        ? "Derrotado"
-                                        : `${Math.max(0, member.currentHp)}/${member.maxHp} HP`}
-                                </p>
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
-        </section>
-    );
+function getRenderedCombatant(
+    party: BattleCombatant[],
+    partySummary: PartySlotSummary[],
+    partyIndex: number
+): BattleCombatant | undefined {
+    const combatant = party[partyIndex];
+    if (!combatant) return undefined;
+    const summary = partySummary.find((member) => member.index === partyIndex);
+    if (!summary) return combatant;
+    return {
+        ...combatant,
+        currentHp: summary.currentHp,
+        maxHp: summary.maxHp,
+        status: summary.status,
+    };
+}
+
+function getPokeballSlots(
+    party: PartySlotSummary[],
+    activeIndexes: number[]
+): CanvasPokeballState[] {
+    return Array.from({ length: MAX_PARTY_SIZE }, (_, index) => {
+        const member = party.find((entry) => entry.index === index);
+        if (!member) return "empty";
+        if (member.fainted) return "fainted";
+        return activeIndexes.includes(index) ? "active" : "available";
+    });
 }
 
 export function OnlineBattleView({
     battleState,
     request,
-    ownParty,
+    ownerParty,
+    guestParty,
+    ruleset,
     onSubmitChoice,
     onLeave,
 }: OnlineBattleViewProps) {
+    const ownParty = guestParty;
     const [choiceState, setChoiceState] = useState<{
         request: SimulatorRequest | null;
         choices: Array<string | null>;
@@ -256,9 +242,14 @@ export function OnlineBattleView({
         const requestedMember = requestEntry
             ? partyRequests[requestEntry[0]]
             : undefined;
+        const summary = battleState.enemyParty.find(
+            (partyMember) => partyMember.index === index
+        );
         const isAlive = requestedMember
             ? isRequestMemberAvailable(requestedMember.condition)
-            : member.currentHp > 0;
+            : summary
+              ? !summary.fainted
+              : member.currentHp > 0;
         return isAlive &&
             !activePartyIndexes.has(index) &&
             !usedSwitchIndexes.includes(index)
@@ -329,6 +320,7 @@ export function OnlineBattleView({
             move.target,
             currentSlot,
             partyRequests,
+            activePartyIndexByRequest,
             battleState.playerParty,
             battleState.playerActiveIndexes
         );
@@ -337,31 +329,208 @@ export function OnlineBattleView({
             return;
         }
 
-        const selectedTarget = targets.length === 1 ? ` ${targets[0].choice}` : "";
-        setChoice(currentSlot, `move ${moveIndex + 1}${selectedTarget}`);
+        setChoice(currentSlot, `move ${moveIndex + 1}`);
     }
 
     function handleSwitch(partyIndex: number) {
         if (currentSlot < 0 || usedSwitchIndexes.includes(partyIndex)) return;
         if (activePartyIndexes.has(partyIndex)) return;
         const member = ownParty[partyIndex];
-        if (!member || member.currentHp <= 0) return;
+        const requestEntry = [...activePartyIndexByRequest.entries()].find(
+            ([, index]) => index === partyIndex
+        );
+        const requestedMember = requestEntry
+            ? partyRequests[requestEntry[0]]
+            : undefined;
+        const isAlive = requestedMember
+            ? isRequestMemberAvailable(requestedMember.condition)
+            : Boolean(member && member.currentHp > 0);
+        if (!member || !isAlive) return;
         setChoice(currentSlot, `switch ${partyIndex + 1}`);
         setManualSwitchSlot(null);
     }
 
     const allChoicesSubmitted =
         choices.length > 0 && choices.every((choice) => choice !== null) && !submitting;
+    const teamPreview = Boolean(request?.teamPreview);
+    const canChoose =
+        Boolean(request) &&
+        slotCount > 0 &&
+        !allChoicesSubmitted &&
+        submittedForRequest !== request;
+    const switchMenuVisible =
+        !teamPreview && canChoose && (manualSwitchSlot !== null || switchOnly);
+    const currentActiveRequestIndex =
+        currentSlot >= 0
+            ? partyRequests
+                  .map((member, index) => (member.active ? index : -1))
+                  .filter((index) => index >= 0)[currentSlot]
+            : undefined;
+    const activePartyIndex =
+        currentActiveRequestIndex === undefined
+            ? undefined
+            : activePartyIndexByRequest.get(currentActiveRequestIndex);
+    const canvasMoves: BattleMove[] = activeMoves.map((move, index) => {
+        const baseMove =
+            activePartyIndex === undefined
+                ? undefined
+                : ownParty[activePartyIndex]?.moves.find(
+                      (entry) =>
+                          entry.id.toLowerCase() === move.id.toLowerCase()
+                  ) ?? ownParty[activePartyIndex]?.moves[index];
+        if (!baseMove) {
+            return {
+                id: move.id,
+                name: move.move,
+                type: "normal",
+                category: "physical",
+                power: 0,
+                accuracy: 100,
+                description: "Golpe não encontrado no time recebido.",
+                disabled: true,
+            };
+        }
+        return {
+            ...baseMove,
+            name: move.move,
+            disabled: move.disabled || move.pp <= 0,
+        };
+    });
+    const moveTargets: BattleTargetOption[] = (pendingTarget?.targets ?? []).map(
+        (target) => ({
+            choice: String(target.choice),
+            name: target.label,
+            side: target.side,
+            partyIndex: target.partyIndex,
+        })
+    );
+    const activePlayerIndexes = battleState.enemyActiveIndexes;
+    const activeEnemyIndexes = battleState.playerActiveIndexes;
+    const activePlayerIndex = activePlayerIndexes[0] ?? 0;
+    const activeEnemyIndex = activeEnemyIndexes[0] ?? 0;
+    const activePlayerSecondIndex = activePlayerIndexes[1];
+    const activeEnemySecondIndex = activeEnemyIndexes[1];
+    const pendingMove = pendingTarget
+        ? activeMoves[pendingTarget.moveIndex]
+        : undefined;
+    const renderPhase: RendererPhase = teamPreview
+        ? "executing"
+        : pendingTarget && canChoose
+          ? "targeting"
+          : switchMenuVisible
+            ? "switching"
+            : canChoose
+              ? "choosing"
+              : battleState.phase === "finished"
+                ? "finished"
+                : "executing";
+    const renderState: BattleRenderState = {
+        width: 800,
+        height: 480,
+        phase: renderPhase,
+        statusMessage: teamPreview
+            ? "Confirme sua equipe para iniciar."
+            : battleState.message || "Aguardando a próxima ação...",
+        selectedMoveName: pendingMove?.move ?? "",
+        activePlayerIndex,
+        activeEnemyIndex,
+        player: getRenderedCombatant(
+            guestParty,
+            battleState.enemyParty,
+            activePlayerIndex
+        ),
+        enemy: getRenderedCombatant(
+            ownerParty,
+            battleState.playerParty,
+            activeEnemyIndex
+        ),
+        playerSecond:
+            activePlayerSecondIndex === undefined
+                ? undefined
+                : getRenderedCombatant(
+                      guestParty,
+                      battleState.enemyParty,
+                      activePlayerSecondIndex
+                  ),
+        enemySecond:
+            activeEnemySecondIndex === undefined
+                ? undefined
+                : getRenderedCombatant(
+                      ownerParty,
+                      battleState.playerParty,
+                      activeEnemySecondIndex
+                  ),
+        activePlayerSecondIndex,
+        activeEnemySecondIndex,
+        isDoubles: ruleset.format === "doubles",
+        targetOptions: moveTargets,
+        moves: renderPhase === "choosing" ? canvasMoves : [],
+        selectedMoveIndex: 0,
+        canvasControlsVisible: !teamPreview && !switchMenuVisible,
+        moveTargetTypes: getRenderedCombatant(
+            ownerParty,
+            battleState.playerParty,
+            activeEnemyIndex
+        )?.types,
+        moveTargetTypesSecond:
+            activeEnemySecondIndex === undefined
+                ? undefined
+                : getRenderedCombatant(
+                      ownerParty,
+                      battleState.playerParty,
+                      activeEnemySecondIndex
+                  )?.types,
+        playerPokeballs: getPokeballSlots(
+            battleState.enemyParty,
+            activePlayerIndexes
+        ),
+        enemyPokeballs: getPokeballSlots(
+            battleState.playerParty,
+            activeEnemyIndexes
+        ),
+        shake: { player: [0, 0], enemy: [0, 0] },
+        attackTimer: { player: [0, 0], enemy: [0, 0] },
+        activeMoveEffect: null,
+    };
+    const switchOptions = ownParty.map((member, partyIndex) => {
+        const requestEntry = [...activePartyIndexByRequest.entries()].find(
+            ([, index]) => index === partyIndex
+        );
+        const requestedMember = requestEntry
+            ? partyRequests[requestEntry[0]]
+            : undefined;
+        const summary = battleState.enemyParty.find(
+            (partyMember) => partyMember.index === partyIndex
+        );
+        const fainted = requestedMember
+            ? !isRequestMemberAvailable(requestedMember.condition)
+            : summary
+              ? summary.fainted
+              : member.currentHp <= 0;
+        return {
+            partyIndex,
+            name: member.name,
+            currentHp: summary?.currentHp ?? member.currentHp,
+            maxHp: summary?.maxHp ?? member.maxHp,
+            disabled:
+                fainted ||
+                activePartyIndexes.has(partyIndex) ||
+                usedSwitchIndexes.includes(partyIndex) ||
+                submitting,
+        };
+    });
 
     return (
-        <div className="mx-auto w-full max-w-6xl space-y-3 rounded-2xl border border-slate-800 bg-slate-950 p-3 text-slate-100 sm:p-5">
+        <div className="w-full space-y-3 px-4 text-slate-100 sm:px-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <p className="text-xs font-bold uppercase tracking-widest text-violet-300">
                         Batalha online
                     </p>
                     <h2 className="text-lg font-black text-white">
-                        {battleState.turnPhase === "final" ? "Fase final" : `Turno ${battleState.turnPhase}`}
+                        {battleState.turnPhase === "final"
+                            ? "Fase final"
+                            : `Turno ${battleState.turnPhase}`}
                     </h2>
                 </div>
                 <button
@@ -373,169 +542,48 @@ export function OnlineBattleView({
                 </button>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
-                <PartyCard title="Oponente" party={battleState.playerParty} accent="text-rose-300" />
-                <PartyCard title="Seu time" party={battleState.enemyParty} accent="text-sky-300" />
-            </div>
-
-            <p className="rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-center text-sm text-slate-200">
-                {battleState.message || "Aguardando a próxima ação..."}
-            </p>
-
-            {request?.teamPreview ? (
-                <div className="rounded-xl border border-violet-500/30 bg-violet-950/20 p-4 text-center">
-                    <p className="mb-3 text-sm text-slate-200">
-                        Sua equipe está pronta. Confirme a ordem padrão para iniciar.
-                    </p>
-                    <button
-                        type="button"
-                        disabled={submitting || submittedForRequest === request}
-                        onClick={() => void submitIfComplete(choices.length ? choices : ["team " + ownParty.map((_, index) => index + 1).join("")])}
-                        className="rounded-lg bg-violet-400 px-5 py-2.5 text-sm font-black text-slate-950 disabled:opacity-50"
-                    >
-                        Confirmar equipe
-                    </button>
-                </div>
-            ) : request && slotCount > 0 && !allChoicesSubmitted ? (
-                <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-                    {switchOnly ? (
-                        <div>
-                            <h3 className="text-sm font-bold text-white">
-                                Escolha substituições para os Pokémon derrotados
-                            </h3>
-                            <p className="mt-1 text-xs text-slate-400">
-                                Se dois espaços forem forçados, cada Pokémon reserva só pode entrar uma vez.
-                            </p>
-                        </div>
-                    ) : pendingTarget ? (
-                        <div>
-                            <h3 className="text-sm font-bold text-white">
-                                Escolha o alvo de {activeMoves[pendingTarget.moveIndex]?.move}
-                            </h3>
-                            <div className="mt-3 flex flex-wrap gap-2">
-                                {pendingTarget.targets.map((target) => (
-                                    <button
-                                        key={`${target.choice}-${target.label}`}
-                                        type="button"
-                                        onClick={() => {
-                                            setChoice(
-                                                pendingTarget.slot,
-                                                `move ${pendingTarget.moveIndex + 1} ${target.choice}`
-                                            );
-                                            setPendingTarget(null);
-                                        }}
-                                        className="rounded-lg border border-amber-400/50 bg-amber-500/10 px-4 py-2 text-sm font-bold text-amber-100 hover:bg-amber-500/20"
-                                    >
-                                        {target.label}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                    ) : manualSwitchSlot !== null || switchOnly ? (
-                        <div>
-                            <h3 className="text-sm font-bold text-white">
-                                {switchOnly
-                                    ? `Escolha a reserva para o espaço ${currentSlot + 1}`
-                                    : `Escolha quem entrará no lugar de ${currentPokemonName}`}
-                            </h3>
-                            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                                {ownParty.map((member, index) => {
-                                    const requestEntry = [...activePartyIndexByRequest.entries()].find(
-                                        ([, partyIndex]) => partyIndex === index
-                                    );
-                                    const requestMember = requestEntry
-                                        ? partyRequests[requestEntry[0]]
-                                        : undefined;
-                                    const fainted = requestMember
-                                        ? !isRequestMemberAvailable(requestMember.condition)
-                                        : member.currentHp <= 0;
-                                    const disabled =
-                                        fainted ||
-                                        activePartyIndexes.has(index) ||
-                                        usedSwitchIndexes.includes(index) ||
-                                        submitting;
-                                    return (
-                                        <button
-                                            key={`${member.name}-${index}`}
-                                            type="button"
-                                            disabled={disabled}
-                                            onClick={() => handleSwitch(index)}
-                                            className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-950 p-2 text-left transition hover:border-violet-400 disabled:cursor-not-allowed disabled:opacity-35"
-                                        >
-                                            <Image
-                                                src={member.spriteUrl}
-                                                alt=""
-                                                width={40}
-                                                height={40}
-                                                unoptimized
-                                                className="h-10 w-10 object-contain"
-                                            />
-                                            <span className="truncate text-xs font-bold text-white">{member.name}</span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                            {switchOnly && availableSwitchIndexes.length === 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => setChoice(currentSlot, "pass")}
-                                    className="mt-3 rounded-lg border border-amber-400/40 px-3 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/10"
-                                >
-                                    Não há reserva disponível — passar
-                                </button>
-                            )}
-                            {!switchOnly && (
-                                <button
-                                    type="button"
-                                    onClick={() => setManualSwitchSlot(null)}
-                                    className="mt-3 text-xs font-semibold text-slate-400 hover:text-white"
-                                >
-                                    Voltar aos golpes
-                                </button>
-                            )}
-                        </div>
-                    ) : (
-                        <div>
-                            <h3 className="text-sm font-bold text-white">
-                                {request.active?.length === 1
-                                    ? `O que ${currentPokemonName} vai fazer?`
-                                    : `Ação do espaço ${currentSlot + 1}`}
-                            </h3>
-                            <div className="mt-3 grid grid-cols-2 gap-2">
-                                {activeMoves.map((move, index) => (
-                                    <button
-                                        key={`${move.id}-${index}`}
-                                        type="button"
-                                        disabled={move.disabled || move.pp <= 0 || submitting}
-                                        onClick={() => handleMove(move, index)}
-                                        className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-left transition hover:border-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
-                                    >
-                                        <span className="block font-bold text-white">{move.move}</span>
-                                        <span className="text-[11px] text-slate-400">
-                                            PP {move.pp}/{move.maxpp}
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
-                            {!switchOnly && (
-                                <button
-                                    type="button"
-                                    onClick={() => setManualSwitchSlot(currentSlot)}
-                                    className="mt-3 rounded-lg border border-slate-700 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-800"
-                                >
-                                    Trocar Pokémon
-                                </button>
-                            )}
-                        </div>
-                    )}
-                </div>
-            ) : (
-                <p className="rounded-lg border border-slate-800 bg-slate-900/70 p-4 text-center text-sm text-slate-400">
-                    {battleState.phase === "finished"
-                        ? "A batalha terminou. Voltando à sala..."
-                        : "Aguardando o anfitrião e o oponente..."}
-                </p>
-            )}
+            <OnlineBattleCanvas
+                renderState={renderState}
+                ownerParty={ownerParty}
+                guestParty={guestParty}
+                teamPreview={teamPreview}
+                teamPreviewPending={submitting || submittedForRequest === request}
+                switchMenuVisible={switchMenuVisible}
+                switchTitle={
+                    switchOnly
+                        ? `Escolha a reserva para o espaço ${currentSlot + 1}`
+                        : `Escolha quem entrará no lugar de ${currentPokemonName}`
+                }
+                switchOptions={switchOptions}
+                canPassSwitch={
+                    switchOnly && availableSwitchIndexes.length === 0 && currentSlot >= 0
+                }
+                canCancelSwitch={manualSwitchSlot !== null && !switchOnly}
+                onMoveSelected={(index) => {
+                    const move = activeMoves[index];
+                    if (move) handleMove(move, index);
+                }}
+                onTargetSelected={(index) => {
+                    const target = pendingTarget?.targets[index];
+                    if (!pendingTarget || !target) return;
+                    setChoice(
+                        pendingTarget.slot,
+                        `move ${pendingTarget.moveIndex + 1} ${target.choice}`
+                    );
+                    setPendingTarget(null);
+                }}
+                onSwitchRequested={() => setManualSwitchSlot(currentSlot)}
+                onSwitchSelected={handleSwitch}
+                onPassSwitch={() => setChoice(currentSlot, "pass")}
+                onSwitchMenuClosed={() => setManualSwitchSlot(null)}
+                onTeamPreviewConfirmed={() =>
+                    void submitIfComplete(
+                        choices.length
+                            ? choices
+                            : [`team ${ownParty.map((_, index) => index + 1).join("")}`]
+                    )
+                }
+            />
 
             {choiceError && (
                 <p role="alert" className="rounded-lg border border-red-500/30 bg-red-950/40 p-3 text-sm text-red-200">

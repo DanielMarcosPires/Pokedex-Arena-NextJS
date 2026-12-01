@@ -40,10 +40,7 @@ export const INITIAL_HUD: HudState = {
     message: "",
 };
 
-export function toFrontSpriteUrl(url?: string): string {
-    if (!url) return "";
-    return url.replace("/back/", "/");
-}
+export { toFrontSpriteUrl } from "@/game/battle/spriteUtils";
 
 export function mergeHudState(prev: HudState, payload: unknown): HudState {
     if (!payload || typeof payload !== "object") return prev;

@@ -1380,7 +1380,9 @@ export function GameCanvas() {
             <OnlineBattleView
                 battleState={onlineBattleState}
                 request={onlineBattleRequest}
-                ownParty={onlineBattleSetup.guestParty}
+                ownerParty={onlineBattleSetup.ownerParty}
+                guestParty={onlineBattleSetup.guestParty}
+                ruleset={onlineBattleSetup.ruleset}
                 onSubmitChoice={async (choice) => {
                     const room = onlineRoomRef.current;
                     if (!room || room.role !== "guest") {

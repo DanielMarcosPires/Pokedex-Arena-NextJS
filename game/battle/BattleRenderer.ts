@@ -66,6 +66,8 @@ export interface BattleRenderState {
     moves?: BattleMove[];
     selectedMoveIndex?: number;
     canvasControlsVisible?: boolean;
+    moveTargetTypes?: string[];
+    moveTargetTypesSecond?: string[];
     playerPokeballs?: CanvasPokeballState[];
     enemyPokeballs?: CanvasPokeballState[];
     shake: Record<BattleSide, [number, number]>;
@@ -572,14 +574,17 @@ function drawCanvasControls(
             ctx.textBaseline = "middle";
             ctx.fillText(typeLabel, rect.x + 13, rect.y + 25);
 
+            const primaryTargetTypes = state.moveTargetTypes ?? state.enemy?.types ?? [];
+            const secondaryTargetTypes =
+                state.moveTargetTypesSecond ?? state.enemySecond?.types;
             const hasDifferentDoubleTargets =
-                state.enemySecond &&
-                state.enemy?.types.join(",") !== state.enemySecond.types.join(",");
+                secondaryTargetTypes &&
+                primaryTargetTypes.join(",") !== secondaryTargetTypes.join(",");
             const effectiveness =
                 move.category === "status" || hasDifferentDoubleTargets
                     ? null
                     : getEffectivenessBadge(
-                          getMoveEffectiveness(move.type, state.enemy?.types ?? [])
+                          getMoveEffectiveness(move.type, primaryTargetTypes)
                       );
             if (effectiveness) {
                 const badgeText = effectiveness.label;
@@ -711,8 +716,6 @@ export function renderBattleScene(
     const {
         width,
         height,
-        phase,
-        statusMessage,
         player,
         enemy,
         playerSecond,

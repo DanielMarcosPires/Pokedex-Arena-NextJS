@@ -7,6 +7,7 @@ import { buildPokeballSlots, getLeaderArtworkSrc, INTRO_VIGNETTE_DURATION } from
 import { readChoosingInput } from "./emitBattleState/battleInput";
 import type { BattleMove } from "../battle/BattleRules";
 import type { BattleCombatant, PartySlotSummary } from "../battle/BattleStats";
+import { toFrontSpriteUrl } from "../battle/spriteUtils";
 
 export class BattleScene extends BattleSceneRequests implements Scene {
     async init(): Promise<void> {
@@ -20,11 +21,13 @@ export class BattleScene extends BattleSceneRequests implements Scene {
         );
 
         const playerLeaderSrc = getLeaderArtworkSrc(this.playerParty[0]) || this.playerParty[0]?.spriteUrl;
-        const enemyLeaderSrc = getLeaderArtworkSrc(this.enemyParty[0]) || this.enemyParty[0]?.spriteUrl;
+        const enemyLeaderSrc = toFrontSpriteUrl(
+            getLeaderArtworkSrc(this.enemyParty[0]) || this.enemyParty[0]?.spriteUrl
+        );
 
         const entries = [
             ...this.playerParty.map((p, i) => ({ key: `player_${i}`, src: p.spriteUrl, crossOrigin: "anonymous" })),
-            ...this.enemyParty.map((e, i) => ({ key: `enemy_${i}`, src: e.spriteUrl, crossOrigin: "anonymous" })),
+            ...this.enemyParty.map((e, i) => ({ key: `enemy_${i}`, src: toFrontSpriteUrl(e.spriteUrl), crossOrigin: "anonymous" })),
             ...(playerLeaderSrc ? [{ key: "vignette_player_leader", src: playerLeaderSrc, crossOrigin: "anonymous" }] : []),
             ...(enemyLeaderSrc ? [{ key: "vignette_enemy_leader", src: enemyLeaderSrc, crossOrigin: "anonymous" }] : []),
         ].filter((e) => Boolean(e.src));
