@@ -23,7 +23,12 @@ import { TurnQueue } from "../battle/queue/TurnQueue";
 import { createAttackSteps, createReturnToChoosingStep } from "./battleSteps";
 import { resolveFaintOutcome, toPartySummary } from "./battleParty";
 import { readChoosingInput } from "./emitBattleState/battleInput";
-import { BattleSide, renderBattleScene, RenderedMoveEffect } from "../battle/BattleRenderer";
+import {
+    BattleSide,
+    getBattleCanvasControlLayout,
+    renderBattleScene,
+    RenderedMoveEffect,
+} from "../battle/BattleRenderer";
 import { BattleMusicController } from "../battle/BattleMusic";
 import { renderBattleVignette } from "../battle/BattleIntroVignette";
 import { renderBattleVictoryVignette } from "../battle/BattleVictoryVignette";
@@ -40,16 +45,17 @@ const MAX_PARTY_SLOTS = 6;
 const INTRO_VIGNETTE_DURATION = 2; // 00:02 até abrir a vinheta
 
 // Ajuste loopStart (e loopEnd, se quiser) com o ponto exato do áudio em segundos
-const BATTLE_1V1_MUSIC = {
+const BATTLE_2V2_MUSIC = {
     src: "/audio/Battle_1v1.mp3",
     volume: 0.50,
     startAt: 0,
     loopStart: 11,     // 00:11 em segundos
     loopEnd: 175,    // 02:55 em segundos
 };
-const BATTLE_2V2_MUSIC = {
+const BATTLE_1V1_MUSIC = {
     src: "/audio/Battle_2v2.m4a",
     volume: 0.35,
+    startAt:0,
     loopStart: 13,
     loopEnd: 102,
 };
@@ -118,6 +124,7 @@ export class BattleScene implements Scene {
     private introTimer = 0;
     private victoryElapsed = 0;
     private winnerSide: "player" | "enemy" | null = null;
+    private canvasPointerTarget: HTMLCanvasElement | null = null;
 
     constructor(
         engine: Engine,
@@ -153,6 +160,12 @@ export class BattleScene implements Scene {
         this.resetBattleState();
         this.startBattleMusic();
 
+        this.canvasPointerTarget = this.engine.canvasElement;
+        this.canvasPointerTarget.addEventListener(
+            "pointerdown",
+            this.handleCanvasPointer
+        );
+
         const playerLeaderSrc = getLeaderArtworkSrc(this.playerParty[0]) || this.playerParty[0]?.spriteUrl;
         const enemyLeaderSrc = getLeaderArtworkSrc(this.enemyParty[0]) || this.enemyParty[0]?.spriteUrl;
 
@@ -178,6 +191,80 @@ export class BattleScene implements Scene {
         this.selectedMoveIndex = index;
         this.startTurn(this.player.moves[index]);
     }
+
+    requestPlayerSwitch(): void {
+        if (this.introTimer > 0) return;
+        if (this.phase !== "choosing" && this.phase !== "switching") return;
+        this.engine.events.emit("battle:switch-request", undefined);
+    }
+
+    private handleCanvasPointer = (event: PointerEvent): void => {
+        const canvas = event.currentTarget as HTMLCanvasElement;
+        const rect = canvas.getBoundingClientRect();
+        const scale = Math.min(
+            rect.width / canvas.width,
+            rect.height / canvas.height
+        );
+        if (scale <= 0) return;
+
+        const renderedWidth = canvas.width * scale;
+        const renderedHeight = canvas.height * scale;
+        const offsetX = (rect.width - renderedWidth) / 2;
+        const offsetY = (rect.height - renderedHeight) / 2;
+        const localX = event.clientX - rect.left - offsetX;
+        const localY = event.clientY - rect.top - offsetY;
+        if (
+            localX < 0 ||
+            localX > renderedWidth ||
+            localY < 0 ||
+            localY > renderedHeight
+        ) {
+            return;
+        }
+
+        const x = localX / scale;
+        const y = localY / scale;
+        const layout = getBattleCanvasControlLayout(
+            canvas.width,
+            canvas.height,
+            this.player?.moves.length ?? 0,
+            this.phase
+        );
+        const moveIndex = layout.moveRects.findIndex(
+            (rect) =>
+                x >= rect.x &&
+                x <= rect.x + rect.width &&
+                y >= rect.y &&
+                y <= rect.y + rect.height
+        );
+        if (moveIndex >= 0) {
+            this.selectMove(moveIndex);
+            return;
+        }
+
+        const switchRect = layout.switchRect;
+        if (
+            switchRect &&
+            x >= switchRect.x &&
+            x <= switchRect.x + switchRect.width &&
+            y >= switchRect.y &&
+            y <= switchRect.y + switchRect.height
+        ) {
+            this.requestPlayerSwitch();
+            return;
+        }
+
+        const restartRect = layout.restartRect;
+        if (
+            restartRect &&
+            x >= restartRect.x &&
+            x <= restartRect.x + restartRect.width &&
+            y >= restartRect.y &&
+            y <= restartRect.y + restartRect.height
+        ) {
+            this.restart();
+        }
+    };
 
     switchPlayerPokemon(targetIndex: number): void {
         if (this.introTimer > 0) return;
@@ -489,6 +576,7 @@ export class BattleScene implements Scene {
             phase: this.phase,
             moves: this.player?.moves ?? [],
             selectedMoveIndex: this.selectedMoveIndex,
+            canvasControlsVisible: true,
             playerHp: this.player?.currentHp ?? 0,
             playerMaxHp: this.player?.maxHp ?? 100,
             playerStatStages: this.player?.statStages ?? createInitialStatStages(),
@@ -564,6 +652,8 @@ export class BattleScene implements Scene {
             activeEnemyIndex: this.activeEnemyIndex,
             player: this.player,
             enemy: this.enemy,
+            moves: this.player?.moves ?? [],
+            selectedMoveIndex: this.selectedMoveIndex,
             playerPokeballs: buildPokeballSlots(this.playerParty, this.activePlayerIndex),
             enemyPokeballs: buildPokeballSlots(this.enemyParty, this.activeEnemyIndex),
             shake: this.shake,
@@ -606,6 +696,11 @@ export class BattleScene implements Scene {
     }
 
     destroy(): void {
+        this.canvasPointerTarget?.removeEventListener(
+            "pointerdown",
+            this.handleCanvasPointer
+        );
+        this.canvasPointerTarget = null;
         this.music.destroy();
         this.turnQueue.reset();
         this.assets.clear();

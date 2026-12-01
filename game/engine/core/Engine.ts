@@ -16,6 +16,10 @@ export class Engine {
   public readonly renderer: Renderer;
   public readonly input = new InputManager();
 
+  get canvasElement(): HTMLCanvasElement {
+    return this.canvas;
+  }
+
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     const context = canvas.getContext("2d");

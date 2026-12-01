@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Engine } from "@/game/engine/core/Engine";
 import { toBattleCombatant } from "@/game/battle/BattleAdapter";
 import type { BattleCombatant } from "@/game/battle/BattleStats";
-import { KNOWN_MOVE_STATS } from "@/game/battle/Moves/Moves";
 import { ObjectPokemon } from "@/game/pokemon/objectPokemon";
 import { BattleScene } from "@/game/scenes/BattleScene";
 import { TowerBoard } from "@/components/game/tower/TowerBoard";
@@ -12,208 +11,17 @@ import { createKantoTowerRun } from "@/game/tower/towerEngine";
 import type { TowerRunState } from "@/game/tower/towerTypes";
 import { INITIAL_HUD, mergeHudState, type HudState } from "./battle-hud/types";
 import { BattleCenterStage } from "./battle-hud/BattleCenterStage";
-import {
-    SwitchPokemonModal,
-    type BattlePartyMember,
-} from "./battle-hud/SwitchPokemonModal";
-import type { PartySlotState } from "./battle-hud/PartyPokeballs";
+import { SwitchPokemonModal } from "./battle-hud/SwitchPokemonModal";
 import { TeamBuilderPanel } from "./team-builder/TeamBuilderPanel";
 import type { SelectablePokemon } from "./team-builder/PartySlotsPreview";
 import type { PokemonMoveOption } from "./team-builder/PokemonActionModal";
-
-const MAX_TEAM_SIZE = 6;
-
-type ConvertedCombatant = Awaited<ReturnType<typeof toBattleCombatant>>;
-type BattleMoveItem = ConvertedCombatant["moves"][number];
-
-interface TowerBattleOverride {
-    title: string;
-    playerId: "p1" | "p2";
-    playerParty: BattleCombatant[];
-    enemyParty: BattleCombatant[];
-    onVictory: (updatedPlayerParty?: BattleCombatant[], didWin?: boolean) => void;
-}
-
-function toMoveSlug(value: string): string {
-    return value
-        .trim()
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
-}
-
-function applyChosenMovesToCombatant(
-    combatant: ConvertedCombatant,
-    chosenMoves: PokemonMoveOption[] | undefined
-): ConvertedCombatant {
-    if (!chosenMoves || chosenMoves.length === 0) {
-        return combatant;
-    }
-
-    const currentMoves: BattleMoveItem[] = Array.isArray(combatant.moves)
-        ? combatant.moves
-        : [];
-
-    const mappedMoves: BattleMoveItem[] = chosenMoves.slice(0, 4).map((chosen) => {
-        const chosenSlug = toMoveSlug(chosen.name || chosen.id);
-        const knownConfig = KNOWN_MOVE_STATS[chosenSlug];
-
-        const existingMatch = currentMoves.find((m) => {
-            if (!m || typeof m !== "object") return false;
-            const moveObj = m as unknown as Record<string, unknown>;
-            const existingSlug = toMoveSlug(String(moveObj.name ?? moveObj.id ?? ""));
-            return existingSlug === chosenSlug;
-        });
-
-        if (existingMatch && !knownConfig) {
-            return existingMatch;
-        }
-
-        const category =
-            knownConfig?.category ??
-            (chosen.category as BattleMoveItem["category"] | undefined) ??
-            "physical";
-
-        const power =
-            category === "status"
-                ? 0
-                : (knownConfig?.power ??
-                  (typeof chosen.power === "number" ? chosen.power : 40));
-
-        const accuracy =
-            knownConfig?.accuracy ??
-            (typeof chosen.accuracy === "number" ? chosen.accuracy : 100);
-
-        const type =
-            knownConfig?.type ??
-            (chosen.type as BattleMoveItem["type"] | undefined) ??
-            "normal";
-
-        const description =
-            knownConfig?.description ??
-            chosen.description ??
-            (existingMatch as unknown as { description?: string } | undefined)?.description ??
-            "Golpe sem descrição disponível.";
-
-        return {
-            id: chosen.id || chosenSlug,
-            name: chosen.name,
-            type,
-            category,
-            power,
-            accuracy,
-            priority: knownConfig?.priority ?? chosen.priority ?? 0,
-            protectsSelf: knownConfig?.protectsSelf,
-            selfBoost: knownConfig?.selfBoost,
-            targetDebuff: knownConfig?.targetDebuff,
-            healRatio: knownConfig?.healRatio,
-            recoilRatio: knownConfig?.recoilRatio,
-            description,
-        } as BattleMoveItem;
-    });
-
-    return {
-        ...combatant,
-        moves: mappedMoves,
-    };
-}
-
-function buildPartyPokeballSlots(
-    party: unknown[] | undefined,
-    fallbackTeam: SelectablePokemon[]
-): PartySlotState[] {
-    const source = Array.isArray(party) && party.length > 0 ? party : fallbackTeam;
-
-    return Array.from({ length: MAX_TEAM_SIZE }, (_, index) => {
-        const item = source[index];
-        if (!item || typeof item !== "object") {
-            return "empty";
-        }
-
-        const entry = item as Record<string, unknown>;
-        const currentHp =
-            typeof entry.currentHp === "number"
-                ? entry.currentHp
-                : typeof entry.hp === "number"
-                  ? entry.hp
-                  : undefined;
-        const isFainted =
-            Boolean(entry.isFainted) ||
-            Boolean(entry.fainted) ||
-            (typeof currentHp === "number" && currentHp <= 0);
-
-        if (isFainted) {
-            return "fainted";
-        }
-
-        const isActive = Boolean(entry.isActive) || Boolean(entry.active);
-        return isActive ? "active" : "available";
-    });
-}
-
-function buildPlayerSwitchMembers(
-    party: unknown[] | undefined,
-    fallbackTeam: SelectablePokemon[]
-): BattlePartyMember[] {
-    const length = Math.max(
-        Array.isArray(party) ? party.length : 0,
-        fallbackTeam.length
-    );
-
-    return Array.from({ length }, (_, index) => {
-        const hudEntry =
-            Array.isArray(party) && party[index] && typeof party[index] === "object"
-                ? (party[index] as Record<string, unknown>)
-                : {};
-        const fallbackPoke = fallbackTeam[index] ?? { name: `Pokémon ${index + 1}` };
-
-        const pokemon =
-            (hudEntry.pokemon as SelectablePokemon | undefined) ?? fallbackPoke;
-        const maxHp =
-            typeof hudEntry.maxHp === "number"
-                ? hudEntry.maxHp
-                : typeof hudEntry.totalHp === "number"
-                  ? hudEntry.totalHp
-                  : 100;
-        const currentHp =
-            typeof hudEntry.currentHp === "number"
-                ? hudEntry.currentHp
-                : typeof hudEntry.hp === "number"
-                  ? hudEntry.hp
-                  : maxHp;
-        const isFainted =
-            Boolean(hudEntry.isFainted) ||
-            Boolean(hudEntry.fainted) ||
-            currentHp <= 0;
-        const isActive = Boolean(hudEntry.isActive) || Boolean(hudEntry.active);
-
-        return {
-            index,
-            pokemon,
-            currentHp,
-            maxHp,
-            isActive,
-            isFainted,
-        };
-    });
-}
-
-function areAllFainted(party: unknown[] | undefined): boolean {
-    if (!Array.isArray(party) || party.length === 0) return false;
-    return party.every((member) => {
-        if (!member || typeof member !== "object") return true;
-        const entry = member as Record<string, unknown>;
-        const hp =
-            typeof entry.currentHp === "number"
-                ? entry.currentHp
-                : typeof entry.hp === "number"
-                  ? entry.hp
-                  : undefined;
-        return Boolean(entry.isFainted) || Boolean(entry.fainted) || (typeof hp === "number" && hp <= 0);
-    });
-}
+import {
+    applyChosenMovesToCombatant,
+    areAllFainted,
+    buildPlayerSwitchMembers,
+    MAX_TEAM_SIZE,
+    type TowerBattleOverride,
+} from "./game-canvas/gameCanvasHelpers";
 
 export function GameCanvas() {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -336,6 +144,9 @@ export function GameCanvas() {
                         setHud((prev) => mergeHudState(prev, payload));
                     }
                 });
+                engine.events.on("battle:switch-request", () => {
+                    if (!cancelled) setIsSwitchModalOpen(true);
+                });
 
                 await scene.init();
                 if (cancelled) return;
@@ -417,16 +228,6 @@ export function GameCanvas() {
 
         onWin(partySnapshot, isPlayerVictory);
     }, [mode, hud, towerBattle]);
-
-    const playerPokeballs = useMemo(
-        () => buildPartyPokeballSlots(hud.playerParty, playerTeam),
-        [hud.playerParty, playerTeam]
-    );
-
-    const enemyPokeballs = useMemo(
-        () => buildPartyPokeballSlots(hud.enemyParty, enemyTeam),
-        [hud.enemyParty, enemyTeam]
-    );
 
     const switchMembers = useMemo(
         () => buildPlayerSwitchMembers(hud.playerParty, playerTeam),
@@ -520,7 +321,7 @@ export function GameCanvas() {
 
     if (loading) {
         return (
-            <div className="mx-auto w-full max-w-350 rounded border border-slate-800 bg-slate-900/70 p-6 text-center text-sm text-slate-200">
+            <div className="w-full rounded border border-slate-800 bg-slate-900/70 p-6 text-center text-sm text-slate-200">
                 A carregar dados da PokéAPI...
             </div>
         );
@@ -528,7 +329,7 @@ export function GameCanvas() {
 
     if (mode === "tower") {
         return (
-            <div className="mx-auto w-full max-w-5xl space-y-3 px-2">
+            <div className="w-full space-y-3 px-4 sm:px-6">
                 <div className="flex justify-end">
                     <button
                         type="button"
@@ -556,17 +357,7 @@ export function GameCanvas() {
 
     if (mode === "setup") {
         return (
-            <div className="mx-auto w-full max-w-6xl space-y-3 px-2">
-                <div className="flex justify-end">
-                    {/* <button
-                        type="button"
-                        onClick={() => setMode("tower")}
-                        className="rounded border border-amber-400/60 bg-amber-500/20 px-4 py-1.5 text-sm font-bold text-amber-200 transition hover:bg-amber-500/30"
-                    >
-                        Entrar no Modo Torre (2 Jogadores)
-                    </button> */}
-                </div>
-
+            <div className="w-full space-y-3 px-4 sm:px-6">
                 <TeamBuilderPanel
                     pool={pool}
                     playerTeam={playerTeam}
@@ -589,11 +380,10 @@ export function GameCanvas() {
         );
     }
 
-    const canSwitch = hud.phase === "choosing" || hud.phase === "switching";
     const isSwitching = hud.phase === "switching";
 
     return (
-        <div className="mx-auto w-full max-w-5xl space-y-3 px-2">
+        <div className="w-full space-y-3 px-4 sm:px-6">
             <div className="flex items-center justify-between gap-2">
                 {towerBattle ? (
                     <span className="text-sm font-bold text-amber-300">
@@ -615,14 +405,6 @@ export function GameCanvas() {
             <BattleCenterStage
                 canvasRef={canvasRef}
                 loading={startingBattle}
-                hud={hud}
-                playerPokeballs={playerPokeballs}
-                enemyPokeballs={enemyPokeballs}
-                canSwitch={canSwitch}
-                isSwitching={isSwitching}
-                onOpenSwitchModal={() => setIsSwitchModalOpen(true)}
-                onSelectMove={(index) => sceneRef.current?.selectMove(index)}
-                onRestart={() => sceneRef.current?.restart()}
             />
 
             <SwitchPokemonModal

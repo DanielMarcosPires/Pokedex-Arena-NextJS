@@ -6,6 +6,14 @@ export interface MoveTypeTheme {
     accentText: string;
 }
 
+export interface MoveCanvasTheme {
+    background: string;
+    selectedBackground: string;
+    border: string;
+    badgeBackground: string;
+    badgeColor: string;
+}
+
 const DEFAULT_TYPE_THEME: MoveTypeTheme = {
     cardBg: "bg-slate-800/85 hover:bg-slate-800",
     cardSelectedBg: "bg-slate-700/80",
@@ -143,7 +151,33 @@ const MOVE_TYPE_THEMES: Record<string, MoveTypeTheme> = {
     },
 };
 
+const MOVE_CANVAS_THEMES: Record<string, MoveCanvasTheme> = {
+    normal: { background: "#292524", selectedBackground: "#44403c", border: "#a8a29e", badgeBackground: "#57534e", badgeColor: "#fafaf9" },
+    fire: { background: "#431407", selectedBackground: "#7c2d12", border: "#f97316", badgeBackground: "#c2410c", badgeColor: "#fff7ed" },
+    water: { background: "#082f49", selectedBackground: "#075985", border: "#38bdf8", badgeBackground: "#0369a1", badgeColor: "#f0f9ff" },
+    electric: { background: "#451a03", selectedBackground: "#78350f", border: "#facc15", badgeBackground: "#facc15", badgeColor: "#1c1917" },
+    grass: { background: "#052e16", selectedBackground: "#065f46", border: "#34d399", badgeBackground: "#059669", badgeColor: "#ecfdf5" },
+    ice: { background: "#083344", selectedBackground: "#155e75", border: "#67e8f9", badgeBackground: "#0891b2", badgeColor: "#ecfeff" },
+    fighting: { background: "#4c0519", selectedBackground: "#881337", border: "#fb7185", badgeBackground: "#be123c", badgeColor: "#fff1f2" },
+    poison: { background: "#3b0764", selectedBackground: "#701a75", border: "#e879f9", badgeBackground: "#a21caf", badgeColor: "#fdf4ff" },
+    ground: { background: "#422006", selectedBackground: "#713f12", border: "#eab308", badgeBackground: "#a16207", badgeColor: "#fefce8" },
+    flying: { background: "#1e1b4b", selectedBackground: "#312e81", border: "#818cf8", badgeBackground: "#4f46e5", badgeColor: "#eef2ff" },
+    psychic: { background: "#500724", selectedBackground: "#831843", border: "#f472b6", badgeBackground: "#db2777", badgeColor: "#fdf2f8" },
+    bug: { background: "#1a2e05", selectedBackground: "#365314", border: "#a3e635", badgeBackground: "#65a30d", badgeColor: "#f7fee7" },
+    rock: { background: "#292524", selectedBackground: "#44403c", border: "#a8a29e", badgeBackground: "#57534e", badgeColor: "#fffbeb" },
+    ghost: { background: "#2e1065", selectedBackground: "#4c1d95", border: "#a78bfa", badgeBackground: "#6d28d9", badgeColor: "#f5f3ff" },
+    dragon: { background: "#172554", selectedBackground: "#1e40af", border: "#60a5fa", badgeBackground: "#1d4ed8", badgeColor: "#eff6ff" },
+    dark: { background: "#18181b", selectedBackground: "#27272a", border: "#a1a1aa", badgeBackground: "#3f3f46", badgeColor: "#f4f4f5" },
+    steel: { background: "#1e293b", selectedBackground: "#334155", border: "#cbd5e1", badgeBackground: "#475569", badgeColor: "#f8fafc" },
+    fairy: { background: "#500724", selectedBackground: "#881337", border: "#f9a8d4", badgeBackground: "#db2777", badgeColor: "#fdf2f8" },
+};
+
 export function getMoveTypeTheme(type?: string): MoveTypeTheme {
     if (!type) return DEFAULT_TYPE_THEME;
     return MOVE_TYPE_THEMES[type.toLowerCase().trim()] ?? DEFAULT_TYPE_THEME;
+}
+
+export function getMoveCanvasTheme(type?: string): MoveCanvasTheme {
+    if (!type) return MOVE_CANVAS_THEMES.normal;
+    return MOVE_CANVAS_THEMES[type.toLowerCase().trim()] ?? MOVE_CANVAS_THEMES.normal;
 }

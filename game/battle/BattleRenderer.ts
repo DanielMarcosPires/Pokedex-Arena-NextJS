@@ -5,7 +5,13 @@ import {
     renderMoveEffect,
     type Point2D,
 } from "./Moves/MoveEffects";
-import type { StatBoostTarget } from "./BattleRules";
+import {
+    getEffectivenessBadge,
+    getMoveEffectiveness,
+    type BattleMove,
+    type StatBoostTarget,
+} from "./BattleRules";
+import { getMoveCanvasTheme } from "./Moves/MoveStyles";
 import type { BattleCombatant, CanvasPokeballState } from "../scenes/BattleScene";
 
 export type BattleSide = "player" | "enemy";
@@ -39,6 +45,9 @@ export interface BattleRenderState {
     activeEnemyIndex: number;
     player?: BattleCombatant;
     enemy?: BattleCombatant;
+    moves?: BattleMove[];
+    selectedMoveIndex?: number;
+    canvasControlsVisible?: boolean;
     playerPokeballs?: CanvasPokeballState[];
     enemyPokeballs?: CanvasPokeballState[];
     shake: Record<BattleSide, number>;
@@ -47,7 +56,7 @@ export interface BattleRenderState {
 }
 
 export function getArenaLayout(width: number, height: number): ArenaLayout {
-    const hudHeight = 96;
+    const hudHeight = 140;
     const arenaHeight = height - hudHeight;
     return {
         hudHeight,
@@ -296,6 +305,307 @@ function getScreenShakeOffset(activeMoveEffect: RenderedMoveEffect | null): Poin
     };
 }
 
+export interface BattleCanvasRect {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+export interface BattleCanvasControlLayout {
+    moveRects: BattleCanvasRect[];
+    switchRect: BattleCanvasRect | null;
+    restartRect: BattleCanvasRect | null;
+}
+
+export function getBattleCanvasControlLayout(
+    width: number,
+    height: number,
+    movesLength: number,
+    phase: RendererPhase
+): BattleCanvasControlLayout {
+    const { arenaHeight } = getArenaLayout(width, height);
+    const switchWidth = 96;
+    const moveAreaWidth = width - switchWidth - 32;
+    const gap = 6;
+    const moveCount = Math.min(4, Math.max(0, movesLength));
+    const moveWidth = (moveAreaWidth - gap) / 2;
+    const moveHeight = 50;
+
+    const moveRects = Array.from({ length: moveCount }, (_, index) => {
+        const column = index % 2;
+        const row = Math.floor(index / 2);
+        return {
+            x: 16 + column * (moveWidth + gap),
+            y: arenaHeight + 28 + row * (moveHeight + gap),
+            width: moveWidth,
+            height: moveHeight,
+        };
+    });
+
+    const switchRect =
+        phase === "choosing" || phase === "switching"
+            ? {
+                  x: width - switchWidth - 16,
+                  y: arenaHeight + 28,
+                  width: switchWidth,
+                  height: moveHeight * 2 + gap,
+              }
+            : null;
+    const restartRect =
+        phase === "finished"
+            ? {
+                  x: width - switchWidth - 16,
+                  y: arenaHeight + 28,
+                  width: switchWidth,
+                  height: moveHeight * 2 + gap,
+              }
+            : null;
+
+    return { moveRects, switchRect, restartRect };
+}
+
+function truncateCanvasText(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    maxWidth: number
+): string {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    let result = text;
+    while (result.length > 1 && ctx.measureText(`${result}...`).width > maxWidth) {
+        result = result.slice(0, -1);
+    }
+    return `${result}...`;
+}
+
+function wrapCanvasText(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    maxWidth: number,
+    maxLines: number
+): string[] {
+    const words = text.split(/\s+/);
+    const lines: string[] = [];
+    let line = "";
+
+    for (let index = 0; index < words.length; index += 1) {
+        const word = words[index];
+        const candidate = line ? `${line} ${word}` : word;
+        if (ctx.measureText(candidate).width <= maxWidth) {
+            line = candidate;
+            continue;
+        }
+
+        if (line) lines.push(line);
+        line = word;
+        if (lines.length === maxLines - 1) {
+            lines.push(
+                truncateCanvasText(
+                    ctx,
+                    [line, ...words.slice(index + 1)].join(" "),
+                    maxWidth
+                )
+            );
+            return lines;
+        }
+    }
+
+    if (line) lines.push(line);
+    return lines;
+}
+
+function drawCanvasControls(
+    ctx: CanvasRenderingContext2D,
+    renderer: Engine["renderer"],
+    width: number,
+    height: number,
+    state: BattleRenderState
+): void {
+    const { arenaHeight } = getArenaLayout(width, height);
+    const moves = state.moves ?? [];
+    const selectedMoveIndex = state.selectedMoveIndex ?? 0;
+    const phase = state.phase;
+    const layout = getBattleCanvasControlLayout(width, height, moves.length, phase);
+
+    renderer.drawText(
+        truncateCanvasText(ctx, state.statusMessage, width - 32),
+        16,
+        arenaHeight + 8,
+        { color: "#f8fafc", font: "18px sans-serif" }
+    );
+
+    if (phase === "choosing" && moves.length > 0) {
+        layout.moveRects.forEach((rect, index) => {
+            const move = moves[index];
+            if (!move) return;
+            const selected = index === selectedMoveIndex;
+            const theme = getMoveCanvasTheme(move.type);
+            renderer.drawRect(
+                rect.x,
+                rect.y,
+                rect.width,
+                rect.height,
+                selected ? theme.selectedBackground : theme.background,
+                theme.border,
+                selected ? 2 : 1
+            );
+
+            ctx.save();
+            ctx.fillStyle = "#f8fafc";
+            ctx.font = "bold 14px sans-serif";
+            ctx.textBaseline = "top";
+            ctx.fillText(
+                truncateCanvasText(ctx, move.name, rect.width - 80),
+                rect.x + 8,
+                rect.y + 4
+            );
+
+            ctx.fillStyle = "#e2e8f0";
+            ctx.font = "bold 12px sans-serif";
+            ctx.textAlign = "right";
+            ctx.fillText(
+                move.category === "status" ? "STATUS" : `PWR ${move.power}`,
+                rect.x + rect.width - 8,
+                rect.y + 4
+            );
+
+            ctx.textAlign = "left";
+            ctx.font = "bold 10px sans-serif";
+            const typeLabel = move.type.toUpperCase();
+            const typeBadgeWidth = ctx.measureText(typeLabel).width + 10;
+            ctx.fillStyle = theme.badgeBackground;
+            ctx.fillRect(rect.x + 8, rect.y + 18, typeBadgeWidth, 14);
+            ctx.strokeStyle = theme.border;
+            ctx.lineWidth = 0.8;
+            ctx.strokeRect(rect.x + 8, rect.y + 18, typeBadgeWidth, 14);
+            ctx.fillStyle = theme.badgeColor;
+            ctx.textBaseline = "middle";
+            ctx.fillText(typeLabel, rect.x + 13, rect.y + 25);
+
+            const effectiveness =
+                move.category === "status"
+                    ? null
+                    : getEffectivenessBadge(
+                          getMoveEffectiveness(move.type, state.enemy?.types ?? [])
+                      );
+            if (effectiveness) {
+                const badgeText = effectiveness.label;
+                const badgeWidth = Math.min(
+                    rect.width - typeBadgeWidth - 24,
+                    ctx.measureText(badgeText).width + 10
+                );
+                const badgeX = rect.x + typeBadgeWidth + 14;
+                ctx.fillStyle =
+                    badgeText.startsWith("SUPER")
+                        ? "#166534"
+                        : badgeText.startsWith("SEM")
+                          ? "#475569"
+                          : "#854d0e";
+                ctx.fillRect(badgeX, rect.y + 18, badgeWidth, 14);
+                ctx.strokeStyle =
+                    badgeText.startsWith("SUPER")
+                        ? "#4ade80"
+                        : badgeText.startsWith("SEM")
+                          ? "#94a3b8"
+                          : "#fbbf24";
+                ctx.strokeRect(badgeX, rect.y + 18, badgeWidth, 14);
+                ctx.fillStyle = "#f8fafc";
+                ctx.font = "bold 8px sans-serif";
+                ctx.fillText(
+                    truncateCanvasText(ctx, badgeText, badgeWidth - 6),
+                    badgeX + 3,
+                    rect.y + 25
+                );
+            }
+
+            ctx.fillStyle = "#cbd5e1";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "top";
+            ctx.font = "10px sans-serif";
+            const description = move.description || "Golpe sem descrição disponível.";
+            wrapCanvasText(ctx, description, rect.width - 20, 1).forEach(
+                (line, lineIndex) => {
+                    ctx.fillText(
+                        line,
+                        rect.x + 10,
+                        rect.y + 36 + lineIndex * 10
+                    );
+                }
+            );
+
+            ctx.restore();
+        });
+    } else if (phase === "switching") {
+        renderer.drawText(
+            "Escolha um Pokémon vivo no botão Trocar.",
+            16,
+            arenaHeight + 78,
+            { color: "#fbbf24", font: "16px sans-serif" }
+        );
+    } else if (phase === "executing") {
+        renderer.drawText(
+            "Batalha em andamento...",
+            16,
+            arenaHeight + 78,
+            { color: "#94a3b8", font: "16px sans-serif" }
+        );
+    }
+
+    if (layout.switchRect) {
+        const rect = layout.switchRect;
+        renderer.drawRect(
+            rect.x,
+            rect.y,
+            rect.width,
+            rect.height,
+            phase === "switching" ? "#78350f" : "#0c4a6e",
+            phase === "switching" ? "#fbbf24" : "#38bdf8",
+            2
+        );
+        if (phase === "switching") {
+            renderer.drawText("ESCOLHER", rect.x + rect.width / 2, rect.y + 22, {
+                color: "#fef3c7",
+                font: "bold 14px sans-serif",
+                align: "center",
+            });
+            renderer.drawText("TROCA", rect.x + rect.width / 2, rect.y + 38, {
+                color: "#fef3c7",
+                font: "bold 14px sans-serif",
+                align: "center",
+            });
+        } else {
+            renderer.drawText("TROCAR", rect.x + rect.width / 2, rect.y + rect.height / 2 - 7, {
+                color: "#e0f2fe",
+                font: "bold 16px sans-serif",
+                align: "center",
+            });
+        }
+    }
+
+    if (layout.restartRect) {
+        const rect = layout.restartRect;
+        renderer.drawRect(
+            rect.x,
+            rect.y,
+            rect.width,
+            rect.height,
+            "#14532d",
+            "#4ade80",
+            2
+        );
+        renderer.drawText("JOGAR", rect.x + rect.width / 2, rect.y + rect.height / 2 - 12, {
+            color: "#dcfce7",
+            font: "bold 14px sans-serif",
+            align: "center",
+        });
+        renderer.drawText("NOVAMENTE", rect.x + rect.width / 2, rect.y + rect.height / 2 + 4, {
+            color: "#dcfce7",
+            font: "bold 12px sans-serif",
+            align: "center",
+        });
+    }
+}
+
 export function renderBattleScene(
     ctx: CanvasRenderingContext2D,
     engine: Engine,
@@ -388,25 +698,8 @@ export function renderBattleScene(
         );
     }
 
-    renderer.drawText(statusMessage, 20, arenaHeight + 22, {
-        color: "#f8fafc",
-        font: "15px sans-serif",
-    });
-
-    if (phase === "choosing") {
-        renderer.drawText(
-            `Golpe selecionado: ${state.selectedMoveName} (Enter para atacar ou clique num slot para trocar)`,
-            20,
-            arenaHeight + 54,
-            { color: "#38bdf8", font: "16px sans-serif" }
-        );
-    } else if (phase === "switching") {
-        renderer.drawText(
-            "Selecione um Pokémon vivo nos seus 6 slots para continuar!",
-            20,
-            arenaHeight + 54,
-            { color: "#fbbf24", font: "16px sans-serif" }
-        );
+    if (state.canvasControlsVisible !== false) {
+        drawCanvasControls(ctx, renderer, width, height, state);
     }
 
     renderDebugCrop(ctx, {
