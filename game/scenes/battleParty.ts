@@ -10,6 +10,7 @@ export function hasAlivePokemon(party: BattleCombatant[]): boolean {
 }
 
 export function findNextAliveIndex(party: BattleCombatant[], startAfter = -1): number {
+    if (party.length === 0) return -1;
     for (let offset = 1; offset <= party.length; offset++) {
         const idx = (startAfter + offset) % party.length;
         if (party[idx].currentHp > 0) return idx;
@@ -19,17 +20,24 @@ export function findNextAliveIndex(party: BattleCombatant[], startAfter = -1): n
 
 export function toPartySummary(
     party: BattleCombatant[],
-    activeIdx: number
+    activeIndex: number | number[]
 ): PartySlotSummary[] {
-    return party.map((p, index) => ({
-        index,
-        name: p.name,
-        spriteUrl: p.spriteUrl,
-        currentHp: p.currentHp,
-        maxHp: p.maxHp,
-        fainted: p.currentHp <= 0,
-        isActive: index === activeIdx,
-    }));
+    const activeIndexes = new Set(
+        Array.isArray(activeIndex) ? activeIndex : [activeIndex]
+    );
+    return party.map((p, index) => {
+        const fainted = p.currentHp <= 0;
+        return {
+            index,
+            name: p.name,
+            spriteUrl: p.spriteUrl,
+            currentHp: p.currentHp,
+            maxHp: p.maxHp,
+            status: p.status,
+            fainted,
+            isActive: !fainted && activeIndexes.has(index),
+        };
+    });
 }
 
 export function resolveFaintOutcome(

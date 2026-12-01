@@ -61,7 +61,8 @@ export function createAttackSteps(
     ctx: AttackStepContext
 ): BattleStep[] {
     const defenderSide: BattleSide = actorSide === "player" ? "enemy" : "player";
-    const isPureStatusMove = move.category === "status" && !move.selfBoost;
+    const hasSelfStatChange = Boolean(move.selfBoost || move.selfBoosts?.length);
+    const isPureStatusMove = move.category === "status" && !hasSelfStatChange;
 
     return [
         {
@@ -88,7 +89,7 @@ export function createAttackSteps(
                         moveName: move.name,
                         moveType: move.type,
                         moveCategory: move.category,
-                        boostStat: move.selfBoost?.stat,
+                        boostStat: move.selfBoost?.stat ?? move.selfBoosts?.[0]?.stat,
                         from: actorPos,
                         to: move.category === "status" ? actorPos : targetPos,
                         elapsed: 0,

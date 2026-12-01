@@ -10,12 +10,28 @@ import { CRITICAL_HIT_MULTIPLIER, DRAIN_RATIOS } from "./moveData";
 import { normalizeMoveSlug } from "./moveInference";
 
 function getMoveDrainRatio(move: BattleMove): number {
-    const moveWithDrain = move as BattleMove & { drainRatio?: number };
-    if (typeof moveWithDrain.drainRatio === "number") {
-        return Math.max(0, Math.min(1, moveWithDrain.drainRatio));
+    if (typeof move.drainRatio === "number") {
+        return Math.max(0, Math.min(1, move.drainRatio));
     }
     const slug = normalizeMoveSlug(move);
     return DRAIN_RATIOS[slug] ?? 0;
+}
+
+function getMoveHitCount(move: BattleMove, rng: () => number): number {
+    const minHits = Math.max(1, Math.floor(move.minHits ?? 1));
+    const maxHits = Math.max(minHits, Math.floor(move.maxHits ?? minHits));
+
+    if (minHits === maxHits) return minHits;
+
+    if (minHits === 2 && maxHits === 5) {
+        const roll = rng();
+        if (roll < 0.35) return 2;
+        if (roll < 0.7) return 3;
+        if (roll < 0.85) return 4;
+        return 5;
+    }
+
+    return minHits + Math.floor(rng() * (maxHits - minHits + 1));
 }
 
 export function resolveAttack(
@@ -41,11 +57,6 @@ export function resolveAttack(
     if (!hit) {
         return { hit: false, damage: 0, effectiveness: 1, isCritical: false };
     }
-
-    const moveWithExtras = move as BattleMove & {
-        healRatio?: number;
-        recoilRatio?: number;
-    };
 
     const statusEffect = getMoveStatusEffect(move);
     const selfStatChanges = getMoveSelfStatChanges(move);
@@ -78,36 +89,43 @@ export function resolveAttack(
         };
     }
 
-    const isCritical =
-        move.category !== "status" &&
-        move.power > 0 &&
-        effectiveness > 0 &&
-        rollCriticalHit(move, rng);
-
-    const damage =
-        move.category === "status"
-            ? 0
-            : calculateDamage(
-                  attacker,
-                  defender,
-                  move,
-                  effectiveness,
-                  isCritical,
-                  criticalMultiplier
-              );
+    const hitCount = move.category === "status" ? 1 : getMoveHitCount(move, rng);
+    let isCritical = false;
+    let damage = 0;
+    for (let hitIndex = 0; hitIndex < hitCount; hitIndex += 1) {
+        const hitWasCritical =
+            move.category !== "status" &&
+            move.power > 0 &&
+            effectiveness > 0 &&
+            rollCriticalHit(move, rng);
+        isCritical ||= hitWasCritical;
+        damage += calculateDamage(
+            attacker,
+            defender,
+            move,
+            effectiveness,
+            hitWasCritical,
+            criticalMultiplier
+        );
+    }
 
     const drainRatio = getMoveDrainRatio(move);
     let healedAmount = 0;
 
-    if (damage > 0 && drainRatio > 0) {
-        const desiredHeal = Math.max(1, Math.round(damage * drainRatio));
+    if (move.category === "status" && (move.healRatio ?? 0) > 0) {
+        const healRatio = Math.max(0, Math.min(1, move.healRatio ?? 0));
+        const desiredHeal = Math.max(1, Math.floor(attacker.maxHp * healRatio));
+        const missingHp = Math.max(0, attacker.maxHp - attacker.currentHp);
+        healedAmount = Math.min(desiredHeal, missingHp);
+    } else if (damage > 0 && drainRatio > 0) {
+        const desiredHeal = Math.max(1, Math.floor(damage * drainRatio));
         const missingHp = Math.max(0, attacker.maxHp - attacker.currentHp);
         healedAmount = Math.min(desiredHeal, missingHp);
     }
 
     let recoilDamage: number | undefined;
-    if (damage > 0 && moveWithExtras.recoilRatio && moveWithExtras.recoilRatio > 0) {
-        recoilDamage = Math.max(1, Math.round(damage * moveWithExtras.recoilRatio));
+    if (damage > 0 && move.recoilRatio && move.recoilRatio > 0) {
+        recoilDamage = Math.max(1, Math.floor(damage * move.recoilRatio));
     }
 
     const statChangeMessages: string[] = [];

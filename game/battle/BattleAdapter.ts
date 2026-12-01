@@ -3,6 +3,7 @@ import type { PokemonMoveSummary } from "@/game/pokemon/Pokemon";
 import { type KnownMoveConfig, KNOWN_MOVE_STATS } from "./Moves/Moves";
 import type { BattleCombatant } from "../scenes/BattleScene";
 import { getMoveInfo } from "@/data/pokeapi/data";
+import { extractBattleMoveMetadata } from "./moveMetadata";
 
 const pokeApiMoveCache = new Map<string, KnownMoveConfig>();
 
@@ -62,6 +63,7 @@ function normalizePokemonType(rawType?: string): PokemonType {
         "dark",
         "steel",
         "fairy",
+        "stellar",
     ];
     const normalized = (rawType ?? "").toLowerCase() as PokemonType;
     return validTypes.includes(normalized) ? normalized : "normal";
@@ -86,10 +88,7 @@ function extractMoveDescription(data: any): string {
 
 async function resolveMoveConfig(move: PokemonMoveSummary): Promise<KnownMoveConfig> {
     const slug = move.name.trim().toLowerCase().replace(/\s+/g, "-");
-
-    if (KNOWN_MOVE_STATS[slug]) {
-        return KNOWN_MOVE_STATS[slug];
-    }
+    const knownConfig = KNOWN_MOVE_STATS[slug];
 
     if (pokeApiMoveCache.has(slug)) {
         return pokeApiMoveCache.get(slug)!;
@@ -99,27 +98,50 @@ async function resolveMoveConfig(move: PokemonMoveSummary): Promise<KnownMoveCon
         const data = await getMoveInfo(slug);
         const category = mapDamageClass(data?.damage_class?.name);
         const apiPower = typeof data?.power === "number" ? data.power : 0;
+        const metadata = extractBattleMoveMetadata(data);
 
         const config: KnownMoveConfig = {
             type: normalizePokemonType(data?.type?.name),
             category,
             power: category === "status" ? 0 : apiPower,
             accuracy: typeof data?.accuracy === "number" ? data.accuracy : 100,
-            description: extractMoveDescription(data),
+            description: knownConfig?.description ?? extractMoveDescription(data),
+            priority: metadata.priority ?? knownConfig?.priority,
+            protectsSelf: knownConfig?.protectsSelf,
+            target: metadata.target,
+            selfBoost: knownConfig?.selfBoost,
+            selfBoosts:
+                metadata.selfBoosts?.length ? metadata.selfBoosts : knownConfig?.selfBoosts,
+            targetDebuff: knownConfig?.targetDebuff,
+            targetDebuffs:
+                metadata.targetDebuffs?.length
+                    ? metadata.targetDebuffs
+                    : knownConfig?.targetDebuffs,
+            statusEffect: metadata.statusEffect ?? knownConfig?.statusEffect,
+            healRatio: metadata.healRatio ?? knownConfig?.healRatio,
+            drainRatio: metadata.drainRatio ?? knownConfig?.drainRatio,
+            recoilRatio: metadata.recoilRatio ?? knownConfig?.recoilRatio,
+            minHits: metadata.minHits,
+            maxHits: metadata.maxHits,
+            criticalStage: metadata.criticalStage,
         };
 
         pokeApiMoveCache.set(slug, config);
         return config;
-    } catch {
-        const fallback: KnownMoveConfig = {
-            type: "normal",
-            category: "status",
-            power: 0,
-            accuracy: 100,
-            description: "Golpe sem dados adicionais disponíveis.",
-        };
-        pokeApiMoveCache.set(slug, fallback);
-        return fallback;
+    } catch (error) {
+        if (knownConfig) {
+            console.warn(
+                `Não foi possível carregar os dados de ${move.name}; usando dados locais.`,
+                error
+            );
+            pokeApiMoveCache.set(slug, knownConfig);
+            return knownConfig;
+        }
+        throw new Error(
+            `Não foi possível carregar os dados do golpe "${move.name}": ${
+                error instanceof Error ? error.message : String(error)
+            }`
+        );
     }
 }
 
@@ -142,11 +164,19 @@ async function adaptMoves(moves: PokemonMoveSummary[]): Promise<BattleMove[]> {
                 accuracy: config.accuracy,
                 description: config.description,
                 priority: config.priority,
+                target: config.target,
                 protectsSelf: config.protectsSelf,
                 selfBoost: config.selfBoost,
+                selfBoosts: config.selfBoosts,
                 targetDebuff: config.targetDebuff,
+                targetDebuffs: config.targetDebuffs,
+                statusEffect: config.statusEffect,
                 healRatio: config.healRatio,
+                drainRatio: config.drainRatio,
                 recoilRatio: config.recoilRatio,
+                minHits: config.minHits,
+                maxHits: config.maxHits,
+                criticalStage: config.criticalStage,
             } as BattleMove;
         })
     );
@@ -249,6 +279,15 @@ export async function toBattleCombatant(
 
     return {
         name: formattedName,
+        species: String(pokemon?.species?.name ?? pokemon?.name ?? formattedName),
+        level: typeof pokemon?.level === "number" ? pokemon.level : 50,
+        ability: Array.isArray(pokemon?.abilities)
+            ? String(pokemon.abilities[0]?.ability?.name ?? pokemon.abilities[0]?.name ?? "")
+            : "",
+        item: typeof pokemon?.item === "string" ? pokemon.item : "",
+        nature: typeof pokemon?.nature === "string" ? pokemon.nature : "Serious",
+        evs: pokemon?.evs,
+        ivs: pokemon?.ivs,
         types: rawTypes.map((t) => t.toLowerCase()),
         spriteUrl: finalSpriteUrl,
         maxHp,

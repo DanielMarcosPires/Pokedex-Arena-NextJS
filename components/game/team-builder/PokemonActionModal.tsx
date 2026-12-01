@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { getMoveTypeTheme } from "@/game/battle/Moves/MoveStyles";
+import { filterLearnableMovesForGeneration } from "@/game/battle/pokemonShowdownSimulator";
 import type { SelectablePokemon } from "./PartySlotsPreview";
 import { enrichMovesWithApiDetails } from "./moveDetailsLoader";
 import { PokemonStatsChart } from "./PokemonStatsChart";
@@ -27,6 +28,7 @@ interface PokemonActionModalProps {
     isTeamFull: boolean;
     slotIndex?: number | null;
     initialMoveIds?: string[];
+    generation?: number;
     onClose: () => void;
     onConfirmAdd: (pokemon: SelectablePokemon, selectedMoves: PokemonMoveOption[]) => void;
     onConfirmUpdateSlot?: (
@@ -443,6 +445,7 @@ export function PokemonActionModal({
     isTeamFull,
     slotIndex,
     initialMoveIds,
+    generation = 9,
     onClose,
     onConfirmAdd,
     onConfirmUpdateSlot,
@@ -452,6 +455,8 @@ export function PokemonActionModal({
     const [search, setSearch] = useState("");
     const [groupBy, setGroupBy] = useState<GroupByMode>("elementType");
     const [pendingMove, setPendingMove] = useState<PokemonMoveOption | null>(null);
+    const [movesError, setMovesError] = useState<string | null>(null);
+    const [movesLoading, setMovesLoading] = useState(false);
 
     const summary = useMemo(
         () => (pokemon ? extractSummary(pokemon) : { types: [], stats: [] }),
@@ -464,41 +469,55 @@ export function PokemonActionModal({
             setSlotIds(buildEmptySlots());
             setSearch("");
             setPendingMove(null);
+            setMovesError(null);
+            setMovesLoading(false);
             return;
         }
 
         let cancelled = false;
         const base = extractAvailableMoves(pokemon);
-        const seedIds =
-            initialMoveIds && initialMoveIds.length > 0
-                ? initialMoveIds.slice(0, MAX_MOVES)
-                : base.slice(0, MAX_MOVES).map((m) => m.id);
-
         setSearch("");
         setPendingMove(null);
-        setMovesList(base);
-        setSlotIds(fillSlotsFromIds(seedIds));
+        setMovesList([]);
+        setMovesError(null);
+        setMovesLoading(true);
 
-        enrichMovesWithApiDetails(base)
-            .then((enriched) => {
-                if (cancelled || !Array.isArray(enriched) || enriched.length === 0) return;
+        void (async () => {
+            try {
+                const availableMoves = await filterLearnableMovesForGeneration(
+                    generation,
+                    pokemon.name,
+                    base
+                );
+                if (cancelled) return;
+
+                setMovesLoading(false);
+                const seedIds =
+                    initialMoveIds && initialMoveIds.length > 0
+                        ? initialMoveIds.slice(0, MAX_MOVES)
+                        : availableMoves.slice(0, MAX_MOVES).map((move) => move.id);
+                setMovesList(availableMoves);
+                setSlotIds(fillSlotsFromIds(seedIds));
+
+                const enriched = await enrichMovesWithApiDetails(availableMoves);
+                if (cancelled || !Array.isArray(enriched)) return;
                 setMovesList(enriched);
-                const validIds = new Set(enriched.map((m) => m.id));
-                setSlotIds((prev) => {
-                    const hasAny = prev.some((id) => id !== null);
-                    const source = hasAny ? prev : fillSlotsFromIds(seedIds);
-                    const mapped = source.map((id) => (id && validIds.has(id) ? id : null));
-                    return mapped.some((id) => id !== null)
-                        ? mapped
-                        : fillSlotsFromIds(enriched.slice(0, MAX_MOVES).map((m) => m.id));
-                });
-            })
-            .catch(() => {});
+                const validIds = new Set(enriched.map((move) => move.id));
+                setSlotIds((previous) =>
+                    previous.map((id) => (id && validIds.has(id) ? id : null))
+                );
+            } catch (error) {
+                if (cancelled) return;
+                console.error("Não foi possível carregar golpes legais para a geração.", error);
+                setMovesLoading(false);
+                setMovesError("Não foi possível carregar os golpes desta geração.");
+            }
+        })();
 
         return () => {
             cancelled = true;
         };
-    }, [pokemon, initialMoveIds]);
+    }, [pokemon, initialMoveIds, generation]);
 
     const movesById = useMemo(() => {
         const map = new Map<string, PokemonMoveOption>();
@@ -624,11 +643,17 @@ export function PokemonActionModal({
                 <div className="mt-4">
                     <button
                         type="button"
-                        disabled={!isEditingSlot && isTeamFull}
+                        disabled={
+                            movesLoading ||
+                            movesList.length === 0 ||
+                            (!isEditingSlot && isTeamFull)
+                        }
                         onClick={handlePrimary}
                         className="w-full rounded-xl bg-emerald-500 px-4 py-3 text-base font-bold text-slate-950 transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                        {isEditingSlot
+                        {movesLoading
+                            ? "Carregando golpes..."
+                            : isEditingSlot
                             ? `Salvar Golpes (Slot ${slotIndex! + 1})`
                             : isTeamFull
                                 ? "Time Completo (6/6)"
@@ -650,6 +675,12 @@ export function PokemonActionModal({
                     onRandomize={handleRandomize}
                     onRemoveMove={handleRemoveMove}
                 />
+
+                {movesError && (
+                    <p role="alert" className="mt-3 text-sm text-rose-300">
+                        {movesError}
+                    </p>
+                )}
 
                 <MoveCatalogSection
                     hasAnyMoves={movesList.length > 0}

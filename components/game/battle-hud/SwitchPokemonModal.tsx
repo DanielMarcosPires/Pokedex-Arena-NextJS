@@ -3,7 +3,15 @@
 import React from "react";
 import { SelectablePokemon } from "../team-builder/PartySlotsPreview";
 
-export type MemberStatusCondition = "poison" | "bad-poison" | "sleep" | "none" | null;
+export type MemberStatusCondition =
+    | "poison"
+    | "bad-poison"
+    | "sleep"
+    | "burn"
+    | "paralysis"
+    | "freeze"
+    | "none"
+    | null;
 
 export interface BattlePartyMember {
     index: number;
@@ -49,6 +57,36 @@ function StatusBadge({ status }: { status?: MemberStatusCondition }) {
                 className="shrink-0 rounded border border-slate-300/40 bg-slate-600/90 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-100"
             >
                 SLP
+            </span>
+        );
+    }
+
+    const statusLabels = {
+        burn: {
+            label: "BRN",
+            title: "Queimado",
+            className: "border-orange-300/40 bg-orange-700/90 text-orange-50",
+        },
+        paralysis: {
+            label: "PAR",
+            title: "Paralisado",
+            className: "border-yellow-300/40 bg-yellow-700/90 text-yellow-50",
+        },
+        freeze: {
+            label: "FRZ",
+            title: "Congelado",
+            className: "border-sky-300/40 bg-sky-700/90 text-sky-50",
+        },
+    } as const;
+
+    if (status === "burn" || status === "paralysis" || status === "freeze") {
+        const badge = statusLabels[status];
+        return (
+            <span
+                title={badge.title}
+                className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${badge.className}`}
+            >
+                {badge.label}
             </span>
         );
     }
@@ -113,7 +151,6 @@ export function SwitchPokemonModal({
                                 disabled={disabled}
                                 onClick={() => {
                                     onSelectPokemon(member.index);
-                                    onClose();
                                 }}
                                 className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-all ${
                                     member.isActive

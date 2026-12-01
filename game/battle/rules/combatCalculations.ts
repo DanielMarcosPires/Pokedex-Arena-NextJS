@@ -11,6 +11,16 @@ export function getCriticalHitChance(move: BattleMove): number {
     if (typeof moveWithCrit.critChance === "number") {
         return Math.max(0, Math.min(1, moveWithCrit.critChance));
     }
+    if (typeof move.criticalStage === "number") {
+        const chances = [
+            BASE_CRITICAL_HIT_CHANCE,
+            HIGH_CRITICAL_HIT_CHANCE,
+            1 / 2,
+            1,
+        ];
+        const stage = Math.max(0, Math.min(chances.length - 1, Math.floor(move.criticalStage)));
+        return chances[stage];
+    }
     if (moveWithCrit.highCrit || HIGH_CRIT_MOVES.has(normalizeMoveSlug(move))) {
         return HIGH_CRITICAL_HIT_CHANCE;
     }

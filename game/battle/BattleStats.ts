@@ -5,11 +5,28 @@ import {
     type StatBoostTarget,
 } from "./BattleRules";
 
-export type BattleStatusCondition = "poison" | "bad-poison" | "sleep";
+export type BattleStatusCondition =
+    | "poison"
+    | "bad-poison"
+    | "sleep"
+    | "burn"
+    | "paralysis"
+    | "freeze";
+
+export type BattleStatValues = Partial<
+    Record<"hp" | "atk" | "def" | "spa" | "spd" | "spe", number>
+>;
 
 export interface BattleCombatant {
     id?: string | number;
     name: string;
+    species?: string;
+    level?: number;
+    ability?: string;
+    item?: string;
+    nature?: string;
+    evs?: BattleStatValues;
+    ivs?: BattleStatValues;
     types: string[];
     spriteUrl: string;
     maxHp: number;
@@ -63,6 +80,8 @@ export function cloneParty(party: BattleCombatant[]): BattleCombatant[] {
         ...p,
         types: [...p.types],
         moves: [...p.moves],
+        evs: p.evs ? { ...p.evs } : undefined,
+        ivs: p.ivs ? { ...p.ivs } : undefined,
         currentHp: p.maxHp,
         status: null,
         sleepTurns: 0,

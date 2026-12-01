@@ -31,6 +31,13 @@ export function canInflictStatus(
         };
     }
 
+    if (status === "paralysis" && types.includes("electric")) {
+        return {
+            allowed: false,
+            reason: `${target.name} é imune à paralisia!`,
+        };
+    }
+
     if (status === "freeze" && types.includes("ice")) {
         return {
             allowed: false,

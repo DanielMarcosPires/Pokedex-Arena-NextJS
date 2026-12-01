@@ -15,7 +15,12 @@ import { getMoveCanvasTheme } from "./Moves/MoveStyles";
 import type { BattleCombatant, CanvasPokeballState } from "../scenes/BattleScene";
 
 export type BattleSide = "player" | "enemy";
-export type RendererPhase = "choosing" | "executing" | "switching" | "finished";
+export type RendererPhase =
+    | "choosing"
+    | "targeting"
+    | "executing"
+    | "switching"
+    | "finished";
 
 export interface RenderedMoveEffect {
     moveName: string;
@@ -26,6 +31,13 @@ export interface RenderedMoveEffect {
     to: Point2D;
     elapsed: number;
     duration: number;
+}
+
+export interface BattleTargetOption {
+    choice: string;
+    name: string;
+    side: BattleSide;
+    partyIndex: number;
 }
 
 export interface ArenaLayout {
@@ -45,13 +57,19 @@ export interface BattleRenderState {
     activeEnemyIndex: number;
     player?: BattleCombatant;
     enemy?: BattleCombatant;
+    playerSecond?: BattleCombatant;
+    enemySecond?: BattleCombatant;
+    activePlayerSecondIndex?: number;
+    activeEnemySecondIndex?: number;
+    isDoubles?: boolean;
+    targetOptions?: BattleTargetOption[];
     moves?: BattleMove[];
     selectedMoveIndex?: number;
     canvasControlsVisible?: boolean;
     playerPokeballs?: CanvasPokeballState[];
     enemyPokeballs?: CanvasPokeballState[];
-    shake: Record<BattleSide, number>;
-    attackTimer: Record<BattleSide, number>;
+    shake: Record<BattleSide, [number, number]>;
+    attackTimer: Record<BattleSide, [number, number]>;
     activeMoveEffect: RenderedMoveEffect | null;
 }
 
@@ -178,6 +196,30 @@ function getStatusBadgeStyle(status: unknown): {
             bg: "#475569",
             fg: "#fef3c7",
             border: "#cbd5e1",
+        };
+    }
+    if (status === "burn") {
+        return {
+            label: "BRN",
+            bg: "#c2410c",
+            fg: "#fff7ed",
+            border: "#fdba74",
+        };
+    }
+    if (status === "paralysis") {
+        return {
+            label: "PAR",
+            bg: "#a16207",
+            fg: "#fefce8",
+            border: "#fde047",
+        };
+    }
+    if (status === "freeze") {
+        return {
+            label: "FRZ",
+            bg: "#0369a1",
+            fg: "#f0f9ff",
+            border: "#7dd3fc",
         };
     }
     return null;
@@ -417,6 +459,7 @@ function wrapCanvasText(
 function drawCanvasControls(
     ctx: CanvasRenderingContext2D,
     renderer: Engine["renderer"],
+    assets: AssetLoader,
     width: number,
     height: number,
     state: BattleRenderState
@@ -434,12 +477,60 @@ function drawCanvasControls(
         { color: "#f8fafc", font: "18px sans-serif" }
     );
 
-    if (phase === "choosing" && moves.length > 0) {
+    if (phase === "targeting" && state.targetOptions?.length) {
+        state.targetOptions.forEach((target, index) => {
+            const rect = layout.moveRects[index];
+            if (!rect) return;
+
+            const selected = index === selectedMoveIndex;
+            renderer.drawRect(
+                rect.x,
+                rect.y,
+                rect.width,
+                rect.height,
+                selected ? "#713f12" : "#0f172a",
+                selected ? "#fbbf24" : "#64748b",
+                selected ? 2 : 1
+            );
+
+            const targetImage = assets.getImage(`${target.side}_${target.partyIndex}`);
+            if (targetImage) {
+                renderer.drawImage(targetImage, {
+                    x: rect.x + 30,
+                    y: rect.y + rect.height / 2,
+                    width: 42,
+                    height: 42,
+                    centered: true,
+                });
+            }
+
+            ctx.save();
+            ctx.textAlign = "left";
+            ctx.textBaseline = "top";
+            ctx.fillStyle = target.side === "player" ? "#7dd3fc" : "#fda4af";
+            ctx.font = "bold 10px sans-serif";
+            ctx.fillText(
+                target.side === "player" ? "ALIADO" : "OPONENTE",
+                rect.x + 58,
+                rect.y + 8
+            );
+            ctx.fillStyle = "#f8fafc";
+            ctx.font = "bold 14px sans-serif";
+            ctx.fillText(
+                truncateCanvasText(ctx, target.name, rect.width - 70),
+                rect.x + 58,
+                rect.y + 24
+            );
+            ctx.restore();
+        });
+    } else if (phase === "choosing" && moves.length > 0) {
         layout.moveRects.forEach((rect, index) => {
             const move = moves[index];
             if (!move) return;
             const selected = index === selectedMoveIndex;
             const theme = getMoveCanvasTheme(move.type);
+            ctx.save();
+            if (move.disabled) ctx.globalAlpha = 0.4;
             renderer.drawRect(
                 rect.x,
                 rect.y,
@@ -450,7 +541,6 @@ function drawCanvasControls(
                 selected ? 2 : 1
             );
 
-            ctx.save();
             ctx.fillStyle = "#f8fafc";
             ctx.font = "bold 14px sans-serif";
             ctx.textBaseline = "top";
@@ -482,8 +572,11 @@ function drawCanvasControls(
             ctx.textBaseline = "middle";
             ctx.fillText(typeLabel, rect.x + 13, rect.y + 25);
 
+            const hasDifferentDoubleTargets =
+                state.enemySecond &&
+                state.enemy?.types.join(",") !== state.enemySecond.types.join(",");
             const effectiveness =
-                move.category === "status"
+                move.category === "status" || hasDifferentDoubleTargets
                     ? null
                     : getEffectivenessBadge(
                           getMoveEffectiveness(move.type, state.enemy?.types ?? [])
@@ -622,19 +715,28 @@ export function renderBattleScene(
         statusMessage,
         player,
         enemy,
+        playerSecond,
+        enemySecond,
         shake,
         attackTimer,
         activeMoveEffect,
     } = state;
+    const isDoubles = state.isDoubles ?? Boolean(state.playerSecond || state.enemySecond);
     const { hudHeight, arenaHeight, playerPos, enemyPos } = getArenaLayout(width, height);
 
     const resolvedPlayerPokeballs = playerPokeballs ?? state.playerPokeballs;
     const resolvedEnemyPokeballs = enemyPokeballs ?? state.enemyPokeballs;
 
-    const enemyShakeX = shake.enemy > 0 ? Math.sin(shake.enemy * 75) * 6 : 0;
-    const playerShakeX = shake.player > 0 ? Math.sin(shake.player * 75) * 6 : 0;
-    const playerLunge = getLungeOffset(attackTimer.player, 0.28, 1, -1);
-    const enemyLunge = getLungeOffset(attackTimer.enemy, 0.28, -1, 1);
+    const enemyShakeX = shake.enemy[0] > 0 ? Math.sin(shake.enemy[0] * 75) * 6 : 0;
+    const enemySecondShakeX =
+        shake.enemy[1] > 0 ? Math.sin(shake.enemy[1] * 75) * 6 : 0;
+    const playerShakeX = shake.player[0] > 0 ? Math.sin(shake.player[0] * 75) * 6 : 0;
+    const playerSecondShakeX =
+        shake.player[1] > 0 ? Math.sin(shake.player[1] * 75) * 6 : 0;
+    const playerLunge = getLungeOffset(attackTimer.player[0], 0.28, 1, -1);
+    const playerSecondLunge = getLungeOffset(attackTimer.player[1], 0.28, 1, -1);
+    const enemyLunge = getLungeOffset(attackTimer.enemy[0], 0.28, -1, 1);
+    const enemySecondLunge = getLungeOffset(attackTimer.enemy[1], 0.28, -1, 1);
     const screenShake = getScreenShakeOffset(activeMoveEffect);
 
     ctx.save();
@@ -646,6 +748,14 @@ export function renderBattleScene(
 
     const enemyImg = assets.getImage(`enemy_${state.activeEnemyIndex}`);
     const playerImg = assets.getImage(`player_${state.activePlayerIndex}`);
+    const enemySecondImg =
+        state.activeEnemySecondIndex === undefined
+            ? undefined
+            : assets.getImage(`enemy_${state.activeEnemySecondIndex}`);
+    const playerSecondImg =
+        state.activePlayerSecondIndex === undefined
+            ? undefined
+            : assets.getImage(`player_${state.activePlayerSecondIndex}`);
 
     if (enemyImg && enemy && enemy.currentHp > 0) {
         renderer.drawImage(enemyImg, {
@@ -667,6 +777,26 @@ export function renderBattleScene(
         });
     }
 
+    if (enemySecondImg && enemySecond && enemySecond.currentHp > 0) {
+        renderer.drawImage(enemySecondImg, {
+            x: width * 0.62 + enemySecondShakeX + enemySecondLunge.x,
+            y: enemyPos.y + 42 + enemySecondLunge.y,
+            width: 96,
+            height: 96,
+            centered: true,
+        });
+    }
+
+    if (playerSecondImg && playerSecond && playerSecond.currentHp > 0) {
+        renderer.drawImage(playerSecondImg, {
+            x: width * 0.39 + playerSecondShakeX + playerSecondLunge.x,
+            y: playerPos.y - 20 + playerSecondLunge.y,
+            width: 118,
+            height: 118,
+            centered: true,
+        });
+    }
+
     if (activeMoveEffect) {
         renderMoveEffect({
             ctx,
@@ -684,22 +814,50 @@ export function renderBattleScene(
     }
 
     if (enemy) {
-        drawHpBox(ctx, renderer, 24, 24, enemy, "enemy", resolvedEnemyPokeballs);
+        drawHpBox(
+            ctx,
+            renderer,
+            24,
+            24,
+            enemy,
+            "enemy",
+            playerSecond ? undefined : resolvedEnemyPokeballs
+        );
+    }
+    if (enemySecond) {
+        drawHpBox(
+            ctx,
+            renderer,
+            24,
+            isDoubles ? 104 : 24,
+            enemySecond,
+            "enemy"
+        );
     }
     if (player) {
         drawHpBox(
             ctx,
             renderer,
             width - 254,
-            arenaHeight - 96,
+            isDoubles ? arenaHeight - 72 : arenaHeight - 96,
             player,
             "player",
-            resolvedPlayerPokeballs
+            playerSecond ? undefined : resolvedPlayerPokeballs
+        );
+    }
+    if (playerSecond) {
+        drawHpBox(
+            ctx,
+            renderer,
+            width - 254,
+            arenaHeight - 144,
+            playerSecond,
+            "player"
         );
     }
 
     if (state.canvasControlsVisible !== false) {
-        drawCanvasControls(ctx, renderer, width, height, state);
+        drawCanvasControls(ctx, renderer, assets, width, height, state);
     }
 
     renderDebugCrop(ctx, {

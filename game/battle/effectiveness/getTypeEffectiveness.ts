@@ -16,7 +16,8 @@ export type PokemonType =
   | "dragon"
   | "dark"
   | "steel"
-  | "fairy";
+  | "fairy"
+  | "stellar";
 
 export type MoveCategory = "physical" | "special" | "status";
 
@@ -27,6 +28,20 @@ export type StatBoostTarget =
   | "specialDefense"
   | "speed";
 
+export type BattleStatusEffect =
+  | "poison"
+  | "bad-poison"
+  | "burn"
+  | "paralysis"
+  | "sleep"
+  | "freeze";
+
+export interface BattleMoveStatChange {
+  stat: StatBoostTarget;
+  stages: number;
+  chance?: number;
+}
+
 export interface BattleMove {
   id: string;
   name: string;
@@ -35,10 +50,31 @@ export interface BattleMove {
   power: number;
   accuracy: number;
   description: string;
+  priority?: number;
+  target?: string;
   selfBoost?: {
     stat: StatBoostTarget;
     stages: number;
   };
+  selfBoosts?: BattleMoveStatChange[];
+  targetDebuff?: {
+    stat: StatBoostTarget;
+    stages: number;
+    chance?: number;
+  };
+  targetDebuffs?: BattleMoveStatChange[];
+  statusEffect?: {
+    status: BattleStatusEffect;
+    chance?: number;
+    target?: "self" | "enemy";
+  };
+  healRatio?: number;
+  drainRatio?: number;
+  recoilRatio?: number;
+  minHits?: number;
+  maxHits?: number;
+  criticalStage?: number;
+  disabled?: boolean;
 }
 
 /**

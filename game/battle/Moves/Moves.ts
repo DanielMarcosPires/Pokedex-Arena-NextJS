@@ -1,8 +1,8 @@
-import {
+import type {
+    BattleMove,
     PokemonType,
     MoveCategory,
     StatBoostTarget,
-    StatusMoveEffect,
 } from "../BattleRules";
 
 export interface StatChangeConfig {
@@ -10,19 +10,13 @@ export interface StatChangeConfig {
     stages: number;
 }
 
-export interface KnownMoveConfig {
+export interface KnownMoveConfig extends Partial<BattleMove> {
     type: PokemonType;
     category: MoveCategory;
     power: number;
     accuracy: number;
-    priority?: number;
-    protectsSelf?: boolean;
     description: string;
-    selfBoost?: StatChangeConfig;
-    targetDebuff?: StatChangeConfig;
-    statusEffect?: StatusMoveEffect;
-    healRatio?: number;
-    recoilRatio?: number;
+    protectsSelf?: boolean;
 }
 
 export const KNOWN_MOVE_STATS: Record<string, KnownMoveConfig> = {

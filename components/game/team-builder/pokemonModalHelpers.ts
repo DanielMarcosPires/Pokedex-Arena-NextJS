@@ -1,8 +1,24 @@
 import { getMoveTypeTheme } from "@/game/battle/Moves/MoveStyles";
+import type { BattleMove } from "@/game/battle/BattleRules";
 import type { SelectablePokemon } from "./PartySlotsPreview";
 import type { PokemonStatBarItem } from "./PokemonStatsChart";
 
-export interface PokemonMoveOption {
+export interface PokemonMoveOption
+    extends Pick<
+        BattleMove,
+        | "target"
+        | "selfBoost"
+        | "selfBoosts"
+        | "targetDebuff"
+        | "targetDebuffs"
+        | "statusEffect"
+        | "healRatio"
+        | "drainRatio"
+        | "recoilRatio"
+        | "minHits"
+        | "maxHits"
+        | "criticalStage"
+    > {
     id: string;
     name: string;
     type?: string;

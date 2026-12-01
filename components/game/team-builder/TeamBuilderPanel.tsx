@@ -10,7 +10,11 @@ interface TeamBuilderPanelProps {
     enemyTeam: SelectablePokemon[];
     playerMovesBySlot?: PokemonMoveOption[][];
     enemyMovesBySlot?: PokemonMoveOption[][];
+    generation?: number;
+    minimumTeamSize?: number;
     maxSlots?: number;
+    onlineMode?: boolean;
+    onlineReady?: boolean;
     startingBattle: boolean;
     onAddPokemon: (
         target: "player" | "enemy",
@@ -42,7 +46,11 @@ export function TeamBuilderPanel({
     enemyTeam,
     playerMovesBySlot,
     enemyMovesBySlot,
+    generation = 9,
+    minimumTeamSize = 1,
     maxSlots = 6,
+    onlineMode = false,
+    onlineReady = false,
     startingBattle,
     onAddPokemon,
     onRemovePokemon,
@@ -56,10 +64,13 @@ export function TeamBuilderPanel({
     const [pickerSearch, setPickerSearch] = useState("");
     const [inspectedPokemon, setInspectedPokemon] = useState<SelectablePokemon | null>(null);
 
-    const activeSideForModal = pickerSide ?? targetSide;
+    const activeSideForModal = onlineMode ? "player" : pickerSide ?? targetSide;
     const activeTeam = activeSideForModal === "player" ? playerTeam : enemyTeam;
     const isTeamFull = activeTeam.length >= maxSlots;
-    const canStart = playerTeam.length > 0 && enemyTeam.length > 0 && !startingBattle;
+    const canStart =
+        playerTeam.length >= minimumTeamSize &&
+        (onlineMode || enemyTeam.length >= minimumTeamSize) &&
+        !startingBattle;
 
     const filteredPool = useMemo(() => {
         const q = pickerSearch.trim().toLowerCase();
@@ -91,37 +102,46 @@ export function TeamBuilderPanel({
                     <p className="text-xs text-slate-400">
                         Clique em um slot vazio para escolher um Pokémon e configurar seus golpes.
                     </p>
+                    {minimumTeamSize > 1 && (
+                        <p className="mt-1 text-xs text-amber-300">
+                            O formato de dupla exige pelo menos {minimumTeamSize} Pokémon por equipe.
+                        </p>
+                    )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={() => setTargetSide("player")}
-                        className={`rounded-md px-3 py-2 text-xs font-semibold transition ${
-                            targetSide === "player"
-                                ? "bg-sky-500 text-slate-950"
-                                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                        }`}
-                    >
-                        Seu Time ({playerTeam.length}/{maxSlots})
-                    </button>
+                    {!onlineMode && (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => setTargetSide("player")}
+                                className={`rounded-md px-3 py-2 text-xs font-semibold transition ${
+                                    targetSide === "player"
+                                        ? "bg-sky-500 text-slate-950"
+                                        : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                                }`}
+                            >
+                                Seu Time ({playerTeam.length}/{maxSlots})
+                            </button>
 
-                    <button
-                        type="button"
-                        onClick={() => setTargetSide("enemy")}
-                        className={`rounded-md px-3 py-2 text-xs font-semibold transition ${
-                            targetSide === "enemy"
-                                ? "bg-rose-500 text-slate-950"
-                                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                        }`}
-                    >
-                        Adversário ({enemyTeam.length}/{maxSlots})
-                    </button>
+                            <button
+                                type="button"
+                                onClick={() => setTargetSide("enemy")}
+                                className={`rounded-md px-3 py-2 text-xs font-semibold transition ${
+                                    targetSide === "enemy"
+                                        ? "bg-rose-500 text-slate-950"
+                                        : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                                }`}
+                            >
+                                Adversário ({enemyTeam.length}/{maxSlots})
+                            </button>
+                        </>
+                    )}
 
                     <button
                         type="button"
                         disabled={isTeamFull || pool.length === 0}
-                        onClick={() => onRandomizeOne(targetSide)}
+                        onClick={() => onRandomizeOne(onlineMode ? "player" : targetSide)}
                         className="rounded-md border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                         Sortear Aleatório
@@ -130,7 +150,7 @@ export function TeamBuilderPanel({
                     <button
                         type="button"
                         disabled={activeTeam.length === 0}
-                        onClick={() => onClearTeam(targetSide)}
+                        onClick={() => onClearTeam(onlineMode ? "player" : targetSide)}
                         className="rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                         Limpar
@@ -142,34 +162,44 @@ export function TeamBuilderPanel({
                         onClick={onStartBattle}
                         className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                        {startingBattle ? "Carregando..." : "Iniciar Batalha"}
+                        {startingBattle
+                            ? "Carregando..."
+                            : onlineMode
+                              ? onlineReady
+                                  ? "Desfazer confirmação"
+                                  : "Confirmar time"
+                              : "Iniciar Batalha"}
                     </button>
                 </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div className={`grid grid-cols-1 gap-3 ${onlineMode ? "" : "lg:grid-cols-2"}`}>
                 <PartySlotsPreview
                     title="Seu Time"
                     accentClass="text-sky-300"
                     side="player"
                     selectedTeam={playerTeam}
                     teamMoves={playerMovesBySlot}
+                    generation={generation}
                     maxSlots={maxSlots}
                     onEmptySlotClick={() => openSlotPicker("player")}
                     onRemoveAt={(idx) => onRemovePokemon("player", idx)}
                     onUpdateMovesAt={(idx, moves) => onUpdateMoves?.("player", idx, moves)}
                 />
-                <PartySlotsPreview
-                    title="Time Adversário"
-                    accentClass="text-rose-300"
-                    side="enemy"
-                    selectedTeam={enemyTeam}
-                    teamMoves={enemyMovesBySlot}
-                    maxSlots={maxSlots}
-                    onEmptySlotClick={() => openSlotPicker("enemy")}
-                    onRemoveAt={(idx) => onRemovePokemon("enemy", idx)}
-                    onUpdateMovesAt={(idx, moves) => onUpdateMoves?.("enemy", idx, moves)}
-                />
+                {!onlineMode && (
+                    <PartySlotsPreview
+                        title="Time Adversário"
+                        accentClass="text-rose-300"
+                        side="enemy"
+                        selectedTeam={enemyTeam}
+                        teamMoves={enemyMovesBySlot}
+                        generation={generation}
+                        maxSlots={maxSlots}
+                        onEmptySlotClick={() => openSlotPicker("enemy")}
+                        onRemoveAt={(idx) => onRemovePokemon("enemy", idx)}
+                        onUpdateMovesAt={(idx, moves) => onUpdateMoves?.("enemy", idx, moves)}
+                    />
+                )}
             </div>
 
             {pickerSide && !inspectedPokemon && (
@@ -248,6 +278,7 @@ export function TeamBuilderPanel({
             <PokemonActionModal
                 pokemon={inspectedPokemon}
                 targetSide={activeSideForModal}
+                generation={generation}
                 isTeamFull={isTeamFull}
                 onClose={closeAllModals}
                 onConfirmAdd={(poke, chosenMoves) => {

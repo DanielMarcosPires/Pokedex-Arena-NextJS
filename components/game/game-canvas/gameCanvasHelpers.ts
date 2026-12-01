@@ -44,23 +44,7 @@ export function applyChosenMovesToCombatant(
 
     const mappedMoves: BattleMoveItem[] = chosenMoves.slice(0, 4).map((chosen) => {
         const chosenSlug = toMoveSlug(chosen.name || chosen.id);
-        const knownConfig = KNOWN_MOVE_STATS[chosenSlug] as
-            | (Record<string, unknown> & {
-                  type?: BattleMoveItem["type"];
-                  category?: BattleMoveItem["category"];
-                  power?: number;
-                  accuracy?: number;
-                  priority?: number;
-                  protectsSelf?: boolean;
-                  selfBoost?: unknown;
-                  selfBoosts?: unknown;
-                  targetDebuff?: unknown;
-                  targetDebuffs?: unknown;
-                  healRatio?: number;
-                  recoilRatio?: number;
-                  description?: string;
-              })
-            | undefined;
+        const knownConfig = KNOWN_MOVE_STATS[chosenSlug];
 
         const existingMatch = currentMoves.find((move) => {
             if (!move || typeof move !== "object") return false;
@@ -74,20 +58,22 @@ export function applyChosenMovesToCombatant(
         if (existingMatch && !knownConfig) return existingMatch;
 
         const category =
-            knownConfig?.category ??
             (chosen.category as BattleMoveItem["category"] | undefined) ??
+            knownConfig?.category ??
             "physical";
         const power =
             category === "status"
                 ? 0
-                : knownConfig?.power ??
-                  (typeof chosen.power === "number" ? chosen.power : 40);
+                : (typeof chosen.power === "number" ? chosen.power : undefined) ??
+                  knownConfig?.power ??
+                  40;
         const accuracy =
+            (typeof chosen.accuracy === "number" ? chosen.accuracy : undefined) ??
             knownConfig?.accuracy ??
-            (typeof chosen.accuracy === "number" ? chosen.accuracy : 100);
+            100;
         const type =
-            knownConfig?.type ??
             (chosen.type as BattleMoveItem["type"] | undefined) ??
+            knownConfig?.type ??
             "normal";
         const description =
             knownConfig?.description ??
@@ -103,14 +89,20 @@ export function applyChosenMovesToCombatant(
             category,
             power,
             accuracy,
-            priority: knownConfig?.priority ?? chosen.priority ?? 0,
+            priority: chosen.priority ?? knownConfig?.priority ?? 0,
             protectsSelf: knownConfig?.protectsSelf,
-            selfBoost: knownConfig?.selfBoost,
-            selfBoosts: knownConfig?.selfBoosts,
-            targetDebuff: knownConfig?.targetDebuff,
-            targetDebuffs: knownConfig?.targetDebuffs,
-            healRatio: knownConfig?.healRatio,
-            recoilRatio: knownConfig?.recoilRatio,
+            target: chosen.target,
+            selfBoost: chosen.selfBoost ?? knownConfig?.selfBoost,
+            selfBoosts: chosen.selfBoosts ?? knownConfig?.selfBoosts,
+            targetDebuff: chosen.targetDebuff ?? knownConfig?.targetDebuff,
+            targetDebuffs: chosen.targetDebuffs ?? knownConfig?.targetDebuffs,
+            statusEffect: chosen.statusEffect ?? knownConfig?.statusEffect,
+            healRatio: chosen.healRatio ?? knownConfig?.healRatio,
+            drainRatio: chosen.drainRatio ?? knownConfig?.drainRatio,
+            recoilRatio: chosen.recoilRatio ?? knownConfig?.recoilRatio,
+            minHits: chosen.minHits ?? knownConfig?.minHits,
+            maxHits: chosen.maxHits ?? knownConfig?.maxHits,
+            criticalStage: chosen.criticalStage ?? knownConfig?.criticalStage,
             description,
         } as BattleMoveItem;
     });
@@ -180,13 +172,24 @@ export function buildPlayerSwitchMembers(
             Boolean(hudEntry.isFainted) ||
             Boolean(hudEntry.fainted) ||
             currentHp <= 0;
-        const isActive = Boolean(hudEntry.isActive) || Boolean(hudEntry.active);
+        const isActive =
+            !isFainted && (Boolean(hudEntry.isActive) || Boolean(hudEntry.active));
+        const status =
+            hudEntry.status === "poison" ||
+            hudEntry.status === "bad-poison" ||
+            hudEntry.status === "sleep" ||
+            hudEntry.status === "burn" ||
+            hudEntry.status === "paralysis" ||
+            hudEntry.status === "freeze"
+                ? hudEntry.status
+                : undefined;
 
         return {
             index,
             pokemon,
             currentHp,
             maxHp,
+            status,
             isActive,
             isFainted,
         };
@@ -195,9 +198,13 @@ export function buildPlayerSwitchMembers(
 
 export function areAllFainted(party: unknown[] | undefined): boolean {
     if (!Array.isArray(party) || party.length === 0) return false;
-    return party.every((member) => {
-        if (!member || typeof member !== "object") return true;
-        const entry = member as Record<string, unknown>;
+    const populatedMembers = party.filter(
+        (member): member is Record<string, unknown> =>
+            Boolean(member) && typeof member === "object"
+    );
+    if (populatedMembers.length === 0) return false;
+
+    return populatedMembers.every((entry) => {
         const hp =
             typeof entry.currentHp === "number"
                 ? entry.currentHp

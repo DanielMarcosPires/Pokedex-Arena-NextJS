@@ -17,6 +17,7 @@ interface PartySlotsPreviewProps {
     selectedTeam: SelectablePokemon[];
     teamMoves?: PokemonMoveOption[][];
     maxSlots?: number;
+    generation?: number;
     onEmptySlotClick?: (index: number) => void;
     onRemoveAt: (index: number) => void;
     onUpdateMovesAt?: (index: number, moves: PokemonMoveOption[]) => void;
@@ -56,6 +57,7 @@ export function PartySlotsPreview({
     selectedTeam,
     teamMoves,
     maxSlots = 6,
+    generation = 9,
     onEmptySlotClick,
     onRemoveAt,
     onUpdateMovesAt,
@@ -187,6 +189,7 @@ export function PartySlotsPreview({
             <PokemonActionModal
                 pokemon={inspectedPoke}
                 targetSide={side}
+                generation={generation}
                 isTeamFull={selectedTeam.length >= maxSlots}
                 slotIndex={selectedSlotIndex}
                 initialMoveIds={initialMoveIds}

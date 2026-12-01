@@ -1,4 +1,5 @@
 import type { PokemonMoveOption } from "./PokemonActionModal";
+import { extractBattleMoveMetadata } from "@/game/battle/moveMetadata";
 
 const moveCache = new Map<string, Omit<PokemonMoveOption, "id" | "name">>();
 
@@ -41,6 +42,9 @@ export async function enrichMovesWithApiDetails(
                     `https://pokeapi.co/api/v2/move/${encodeURIComponent(slug)}`
                 );
                 if (!res.ok) {
+                    console.warn(
+                        `Não foi possível carregar os dados de ${move.name}: HTTP ${res.status}.`
+                    );
                     return move;
                 }
 
@@ -49,6 +53,7 @@ export async function enrichMovesWithApiDetails(
                     power?: number | null;
                     accuracy?: number | null;
                     damage_class?: { name?: string };
+                    priority?: number | null;
                     flavor_text_entries?: Array<{
                         flavor_text?: string;
                         language?: { name?: string };
@@ -70,8 +75,10 @@ export async function enrichMovesWithApiDetails(
                 const apiDescription = cleanApiText(
                     ptEntry?.flavor_text ?? enEntry?.flavor_text
                 );
+                const metadata = extractBattleMoveMetadata(data);
 
                 const details: Omit<PokemonMoveOption, "id" | "name"> = {
+                    ...metadata,
                     type: data.type?.name?.toLowerCase() ?? move.type ?? "normal",
                     power:
                         typeof data.power === "number"
@@ -83,6 +90,7 @@ export async function enrichMovesWithApiDetails(
                             : move.accuracy ?? null,
                     category:
                         data.damage_class?.name?.toLowerCase() ?? move.category,
+                    priority: metadata.priority ?? data.priority ?? move.priority,
                     description: move.description ?? apiDescription,
                 };
 
@@ -91,7 +99,8 @@ export async function enrichMovesWithApiDetails(
                     ...move,
                     ...details,
                 };
-            } catch {
+            } catch (error) {
+                console.warn(`Não foi possível carregar os dados de ${move.name}.`, error);
                 return move;
             }
         })
