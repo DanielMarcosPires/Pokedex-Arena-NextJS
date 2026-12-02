@@ -7,11 +7,17 @@ import type {
     BattleRuleset,
     SimulatorRequest,
 } from "@/game/battle/pokemonShowdownSimulator";
-import type { BattleRenderState } from "@/game/battle/BattleRenderer";
+import type {
+    BattleRenderState,
+    BattleSwitchOption,
+} from "@/game/battle/BattleRenderer";
 import { BattleStageView } from "@/components/game/online/OnlineBattleCanvas";
-import { OnlineSwitchModal } from "./OnlineSwitchModal";
 import { useOnlineBattleChoices } from "./useOnlineBattleChoices";
-import { type ChoiceTarget } from "./onlineBattleRenderAdapter";
+import {
+    isRequestMemberAvailable,
+    summaryFallbackAlive,
+    type ChoiceTarget,
+} from "./onlineBattleRenderAdapter";
 
 interface OnlineBattleViewProps {
     role?: "host" | "guest";
@@ -75,20 +81,6 @@ export function OnlineBattleView({
         return Array.isArray(guestParty) ? guestParty : [];
     }, [resolvedRole, ownerParty, guestParty]);
 
-    const resolvedOwnPartySummary: PartySlotSummary[] = useMemo(() => {
-        if (Array.isArray(ownPartySummary) && ownPartySummary.length > 0) {
-            return ownPartySummary;
-        }
-        return resolvedOwnParty.map((member, index) => ({
-            slot: index,
-            name: member.name,
-            hp: member.hp,
-            maxHp: member.maxHp,
-            fainted: member.hp <= 0,
-            active: false,
-        }));
-    }, [ownPartySummary, resolvedOwnParty]);
-
     const handleLeaveAction = onLeave ?? onLeaveBattle ?? (() => {});
 
     const {
@@ -101,12 +93,9 @@ export function OnlineBattleView({
         choiceError,
         submittedForRequest,
         submitting,
-        switchOnly,
-        hasForcedSwitch,
         isFinished,
         canChoose,
         switchMenuVisible,
-        canPassSwitch,
         canCancelSwitch,
         activePartyIndexes,
         usedSwitchIndexes,
@@ -124,85 +113,15 @@ export function OnlineBattleView({
 
     const hasSubmittedCurrent =
         Boolean(request) && (submitting || submittedForRequest === request);
-    const isForcedSwitchPending =
-        (switchOnly || hasForcedSwitch) && !hasSubmittedCurrent;
     const hostStillChoosingFirst =
         !request &&
-        !isForcedSwitchPending &&
         (battleState.phase === "choosing" || battleState.phase === "switching");
 
     const effectiveCanChoose =
         Boolean(request) &&
         !isFinished &&
         !hasSubmittedCurrent &&
-        (canChoose || isForcedSwitchPending);
-
-    const renderPhase =
-        isFinished || battleState.phase === "finished"
-            ? "finished"
-            : isForcedSwitchPending
-                ? "switching"
-                : hostStillChoosingFirst
-                    ? "waiting"
-                    : effectiveCanChoose
-                        ? pendingTarget
-                            ? "targeting"
-                            : "choosing"
-                        : battleState.phase === "choosing" && hasSubmittedCurrent
-                            ? "waiting"
-                            : battleState.phase;
-
-    const statusBannerMessage = isFinished
-        ? battleState.message
-        : isForcedSwitchPending
-            ? choiceError ||
-              `O Pokémon ativo desmaiou. Escolhe quem entra no lugar de ${currentPokemonName}.`
-            : hostStillChoosingFirst
-                ? "A aguardar o anfitrião iniciar o turno..."
-                : choiceError
-                    ? choiceError
-                    : submitting || hasSubmittedCurrent
-                        ? "A aguardar a escolha do adversário..."
-                        : effectiveCanChoose
-                            ? pendingTarget
-                                ? `Escolhe o alvo para ${
-                                      activeMoves[pendingTarget.moveIndex]?.move ?? "o golpe"
-                                  }.`
-                                : `O que ${currentPokemonName} vai fazer?`
-                            : battleState.message;
-
-    const turnPhaseLabel =
-        renderPhase === "finished"
-            ? "Batalha concluída"
-            : battleState.turnPhase === "final" || isForcedSwitchPending
-                ? "Turno final"
-                : battleState.turnPhase === "resolution"
-                    ? "Turno resolution"
-                    : "Turno initial";
-
-    function handleSelectTargetByIndex(targetIndex: number) {
-        const target: ChoiceTarget | undefined = pendingTarget?.targets[targetIndex];
-        if (!pendingTarget || !target || currentSlot < 0) return;
-        const moveNum = pendingTarget.moveIndex + 1;
-        const choice =
-            target.choice !== undefined
-                ? `move ${moveNum} ${target.choice}`
-                : `move ${moveNum}`;
-        setPendingTarget(null);
-        setChoice(currentSlot, choice);
-    }
-
-    function handleSelectMoveByIndex(moveIndex: number) {
-        const move = activeMoves[moveIndex];
-        if (!move) return;
-        handleMove(move, moveIndex);
-    }
-
-    function handlePassSwitch(slot: number) {
-        if (slot < 0) return;
-        setManualSwitchSlot(null);
-        setChoice(slot, "pass");
-    }
+        canChoose;
 
     const activePlayerIndex = battleState.playerActiveIndexes[0] ?? 0;
     const activeEnemyIndex = battleState.enemyActiveIndexes[0] ?? 0;
@@ -251,6 +170,120 @@ export function OnlineBattleView({
         battleState.enemyMaxHp,
     ]);
 
+    const isActiveFainted =
+        effectiveCanChoose && (activePlayerCombatant?.hp ?? 0) <= 0;
+    const isSwitching =
+        effectiveCanChoose && (switchMenuVisible || isActiveFainted);
+    const canCancelCanvasSwitch =
+        isSwitching && canCancelSwitch && !isActiveFainted;
+
+    const switchOptions: BattleSwitchOption[] = useMemo(() => {
+        if (!isSwitching) return [];
+        return resolvedOwnParty.map((member, partyIndex) => {
+            const requestEntry = [...activePartyIndexByRequest.entries()].find(
+                ([, mappedIndex]) => mappedIndex === partyIndex
+            );
+            const requestedMember = requestEntry
+                ? partyRequests[requestEntry[0]]
+                : undefined;
+
+            const isActive =
+                activePartyIndexes.has(partyIndex) ||
+                Boolean(requestedMember?.active);
+            const isAlive = requestedMember
+                ? isRequestMemberAvailable(requestedMember.condition)
+                : summaryFallbackAlive(
+                      battleState.playerParty,
+                      partyIndex,
+                      member
+                  );
+            const used = usedSwitchIndexes.includes(partyIndex);
+
+            return {
+                partyIndex,
+                name: member.name,
+                hp: member.hp,
+                maxHp: member.maxHp,
+                fainted: !isAlive,
+                active: isActive,
+                disabled: isActive || !isAlive || used || submitting || hasSubmittedCurrent,
+            };
+        });
+    }, [
+        isSwitching,
+        resolvedOwnParty,
+        activePartyIndexByRequest,
+        partyRequests,
+        activePartyIndexes,
+        battleState.playerParty,
+        usedSwitchIndexes,
+        submitting,
+        hasSubmittedCurrent,
+    ]);
+
+    const renderPhase =
+        isFinished || battleState.phase === "finished"
+            ? "finished"
+            : isSwitching
+                ? "switching"
+                : hostStillChoosingFirst
+                    ? "waiting"
+                    : effectiveCanChoose
+                        ? pendingTarget
+                            ? "targeting"
+                            : "choosing"
+                        : battleState.phase === "choosing" && hasSubmittedCurrent
+                            ? "waiting"
+                            : battleState.phase;
+
+    const statusBannerMessage = isFinished
+        ? battleState.message
+        : isSwitching
+            ? choiceError ||
+              (isActiveFainted
+                  ? `O Pokémon ativo desmaiou. Escolhe quem entra no lugar de ${currentPokemonName}.`
+                  : `Escolhe quem entra no lugar de ${currentPokemonName}.`)
+            : hostStillChoosingFirst
+                ? "A aguardar o anfitrião iniciar o turno..."
+                : choiceError
+                    ? choiceError
+                    : submitting || hasSubmittedCurrent
+                        ? "A aguardar a escolha do adversário..."
+                        : effectiveCanChoose
+                            ? pendingTarget
+                                ? `Escolhe o alvo para ${
+                                      activeMoves[pendingTarget.moveIndex]?.move ?? "o golpe"
+                                  }.`
+                                : `O que ${currentPokemonName} vai fazer?`
+                            : battleState.message;
+
+    const turnPhaseLabel =
+        renderPhase === "finished"
+            ? "Batalha concluída"
+            : battleState.turnPhase === "final"
+                ? "Turno final"
+                : battleState.turnPhase === "resolution"
+                    ? "Turno resolution"
+                    : "Turno initial";
+
+    function handleSelectTargetByIndex(targetIndex: number) {
+        const target: ChoiceTarget | undefined = pendingTarget?.targets[targetIndex];
+        if (!pendingTarget || !target || currentSlot < 0) return;
+        const moveNum = pendingTarget.moveIndex + 1;
+        const choice =
+            target.choice !== undefined
+                ? `move ${moveNum} ${target.choice}`
+                : `move ${moveNum}`;
+        setPendingTarget(null);
+        setChoice(currentSlot, choice);
+    }
+
+    function handleSelectMoveByIndex(moveIndex: number) {
+        const move = activeMoves[moveIndex];
+        if (!move) return;
+        handleMove(move, moveIndex);
+    }
+
     const stageRenderState = useMemo(() => {
         const stagePhase: BattleRenderState["phase"] =
             renderPhase === "targeting"
@@ -272,6 +305,8 @@ export function OnlineBattleView({
             enemy: activeEnemyCombatant,
             activePlayerIndex,
             activeEnemyIndex,
+            switchOptions,
+            canCancelSwitch: canCancelCanvasSwitch,
             message: statusBannerMessage,
         } as unknown as BattleRenderState;
     }, [
@@ -281,6 +316,8 @@ export function OnlineBattleView({
         activeEnemyCombatant,
         activePlayerIndex,
         activeEnemyIndex,
+        switchOptions,
+        canCancelCanvasSwitch,
         statusBannerMessage,
     ]);
 
@@ -350,6 +387,8 @@ export function OnlineBattleView({
                         onSelectMove: handleSelectMoveByIndex,
                         onSelectTarget: handleSelectTargetByIndex,
                         onRequestSwitch: () => setManualSwitchSlot(currentSlot),
+                        onSelectSwitch: handleSwitch,
+                        onCancelSwitch: () => setManualSwitchSlot(null),
                     }}
                 />
 
@@ -393,28 +432,6 @@ export function OnlineBattleView({
                     </div>
                 )}
             </div>
-
-            <OnlineSwitchModal
-                isOpen={switchMenuVisible}
-                subtitle={
-                    isForcedSwitchPending
-                        ? `Escolhe quem entra no lugar de ${currentPokemonName}.`
-                        : "Selecione um Pokémon disponível da sua equipa para entrar em campo."
-                }
-                ownParty={resolvedOwnParty}
-                partyRequests={partyRequests}
-                activePartyIndexByRequest={activePartyIndexByRequest}
-                ownPartySummary={resolvedOwnPartySummary}
-                activePartyIndexes={activePartyIndexes}
-                usedSwitchIndexes={usedSwitchIndexes}
-                submitting={submitting || hasSubmittedCurrent}
-                canCancel={canCancelSwitch}
-                canPass={canPassSwitch}
-                currentSlot={currentSlot}
-                onCancel={() => setManualSwitchSlot(null)}
-                onSelectPokemon={handleSwitch}
-                onPass={handlePassSwitch}
-            />
         </div>
     );
 }

@@ -40,6 +40,16 @@ export interface BattleTargetOption {
     partyIndex: number;
 }
 
+export interface BattleSwitchOption {
+    partyIndex: number;
+    name: string;
+    hp: number;
+    maxHp: number;
+    fainted: boolean;
+    active: boolean;
+    disabled?: boolean;
+}
+
 export interface ArenaLayout {
     hudHeight: number;
     arenaHeight: number;
@@ -63,6 +73,8 @@ export interface BattleRenderState {
     activeEnemySecondIndex?: number;
     isDoubles?: boolean;
     targetOptions?: BattleTargetOption[];
+    switchOptions?: BattleSwitchOption[];
+    canCancelSwitch?: boolean;
     moves?: BattleMove[];
     selectedMoveIndex?: number;
     canvasControlsVisible?: boolean;
@@ -365,6 +377,63 @@ export interface BattleCanvasControlLayout {
     restartRect: BattleCanvasRect | null;
 }
 
+export interface BattleCanvasSwitchLayout {
+    panelRect: BattleCanvasRect;
+    optionRects: BattleCanvasRect[];
+    cancelRect: BattleCanvasRect | null;
+}
+
+export function getBattleCanvasSwitchLayout(
+    width: number,
+    height: number,
+    optionsLength: number,
+    canCancelSwitch: boolean
+): BattleCanvasSwitchLayout {
+    const count = Math.min(6, Math.max(0, optionsLength));
+    const cols = count <= 2 ? count : 2;
+    const rows = Math.max(1, Math.ceil(count / cols));
+    const gap = 10;
+    const cardW = 210;
+    const cardH = 54;
+    const pad = 16;
+    const headerH = 38;
+    const footerH = canCancelSwitch ? 44 : 12;
+
+    const panelW = Math.min(width - 32, cols * cardW + (cols - 1) * gap + pad * 2);
+    const panelH = Math.min(height - 32, rows * cardH + (rows - 1) * gap + headerH + footerH + pad);
+    const panelX = (width - panelW) / 2;
+    const panelY = (height - panelH) / 2;
+
+    const actualCardW = (panelW - pad * 2 - (cols - 1) * gap) / cols;
+    const optionRects = Array.from({ length: count }, (_, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        return {
+            x: panelX + pad + col * (actualCardW + gap),
+            y: panelY + headerH + row * (cardH + gap),
+            width: actualCardW,
+            height: cardH,
+        };
+    });
+
+    const cancelW = 110;
+    const cancelH = 28;
+    const cancelRect = canCancelSwitch
+        ? {
+              x: panelX + (panelW - cancelW) / 2,
+              y: panelY + panelH - cancelH - 10,
+              width: cancelW,
+              height: cancelH,
+          }
+        : null;
+
+    return {
+        panelRect: { x: panelX, y: panelY, width: panelW, height: panelH },
+        optionRects,
+        cancelRect,
+    };
+}
+
 export function getBattleCanvasControlLayout(
     width: number,
     height: number,
@@ -459,6 +528,120 @@ function wrapCanvasText(
 
     if (line) lines.push(line);
     return lines;
+}
+
+function drawCanvasSwitchModal(
+    ctx: CanvasRenderingContext2D,
+    renderer: Engine["renderer"],
+    assets: AssetLoader,
+    width: number,
+    height: number,
+    state: BattleRenderState
+): void {
+    const options = state.switchOptions ?? [];
+    if (state.phase !== "switching" || options.length === 0) return;
+
+    const canCancel = Boolean(state.canCancelSwitch);
+    const layout = getBattleCanvasSwitchLayout(
+        width,
+        height,
+        options.length,
+        canCancel
+    );
+
+    ctx.save();
+    ctx.fillStyle = "rgba(2, 6, 23, 0.72)";
+    ctx.fillRect(0, 0, width, height);
+
+    renderer.drawRect(
+        layout.panelRect.x,
+        layout.panelRect.y,
+        layout.panelRect.width,
+        layout.panelRect.height,
+        "#0f172a",
+        "#38bdf8",
+        2
+    );
+
+    renderer.drawText(
+        "Escolher Pokémon para trocar",
+        layout.panelRect.x + 16,
+        layout.panelRect.y + 12,
+        { color: "#f8fafc", font: "bold 14px sans-serif" }
+    );
+
+    layout.optionRects.forEach((rect, index) => {
+        const opt = options[index];
+        if (!opt) return;
+        const unavailable = opt.active || opt.fainted || Boolean(opt.disabled);
+
+        ctx.save();
+        if (unavailable) ctx.globalAlpha = 0.5;
+        renderer.drawRect(
+            rect.x,
+            rect.y,
+            rect.width,
+            rect.height,
+            unavailable ? "#1e293b" : "#172554",
+            unavailable ? "#475569" : "#60a5fa",
+            1.5
+        );
+
+        const sprite = assets.getImage(`player_${opt.partyIndex}`);
+        if (sprite) {
+            renderer.drawImage(sprite, {
+                x: rect.x + 24,
+                y: rect.y + rect.height / 2,
+                width: 36,
+                height: 36,
+                centered: true,
+            });
+        }
+
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 13px sans-serif";
+        ctx.fillText(
+            truncateCanvasText(ctx, opt.name, rect.width - 56),
+            rect.x + 48,
+            rect.y + 10
+        );
+
+        const statusText = opt.active
+            ? "Em campo"
+            : opt.fainted
+              ? "Nocauteado"
+              : `HP ${opt.hp}/${opt.maxHp}`;
+        ctx.fillStyle = opt.fainted ? "#fca5a5" : "#cbd5e1";
+        ctx.font = "11px sans-serif";
+        ctx.fillText(
+            truncateCanvasText(ctx, statusText, rect.width - 56),
+            rect.x + 48,
+            rect.y + 28
+        );
+        ctx.restore();
+    });
+
+    if (layout.cancelRect) {
+        renderer.drawRect(
+            layout.cancelRect.x,
+            layout.cancelRect.y,
+            layout.cancelRect.width,
+            layout.cancelRect.height,
+            "#1e293b",
+            "#94a3b8",
+            1.5
+        );
+        renderer.drawText(
+            "Cancelar",
+            layout.cancelRect.x + layout.cancelRect.width / 2,
+            layout.cancelRect.y + layout.cancelRect.height / 2 - 6,
+            { color: "#f8fafc", font: "bold 12px sans-serif", align: "center" }
+        );
+    }
+
+    ctx.restore();
 }
 
 function drawCanvasControls(
@@ -864,6 +1047,10 @@ export function renderBattleScene(
 
     if (state.canvasControlsVisible !== false) {
         drawCanvasControls(ctx, renderer, assets, width, height, state);
+    }
+
+    if (state.phase === "switching") {
+        drawCanvasSwitchModal(ctx, renderer, assets, width, height, state);
     }
 
     renderDebugCrop(ctx, {

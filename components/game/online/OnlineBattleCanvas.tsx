@@ -8,6 +8,7 @@ import {
     type BattleRenderState,
     type BattleSide,
     getBattleCanvasControlLayout,
+    getBattleCanvasSwitchLayout,
     renderBattleScene,
 } from "@/game/battle/BattleRenderer";
 import { renderBattleVignette } from "@/game/battle/BattleIntroVignette";
@@ -30,6 +31,8 @@ export interface BattleStageControls {
     onSelectMove: (index: number) => void;
     onSelectTarget: (index: number) => void;
     onRequestSwitch: () => void;
+    onSelectSwitch?: (partyIndex: number) => void;
+    onCancelSwitch?: () => void;
 }
 
 export interface BattleStageViewProps {
@@ -317,6 +320,33 @@ export function BattleStageView({
         const offsetY = (rect.height - canvas.height * scale) / 2;
         const x = (event.clientX - rect.left - offsetX) / scale;
         const y = (event.clientY - rect.top - offsetY) / scale;
+
+        if (currentState.phase === "switching") {
+            const options = currentState.switchOptions ?? [];
+            const canCancel = Boolean(currentState.canCancelSwitch);
+            const switchLayout = getBattleCanvasSwitchLayout(
+                canvas.width,
+                canvas.height,
+                options.length,
+                canCancel
+            );
+
+            const optionIndex = switchLayout.optionRects.findIndex((optRect) =>
+                isInside(x, y, optRect)
+            );
+            if (optionIndex >= 0) {
+                const chosen = options[optionIndex];
+                if (chosen && !chosen.disabled) {
+                    currentControls.onSelectSwitch?.(chosen.partyIndex);
+                }
+                return;
+            }
+
+            if (switchLayout.cancelRect && isInside(x, y, switchLayout.cancelRect)) {
+                currentControls.onCancelSwitch?.();
+            }
+            return;
+        }
 
         const isTargeting = currentState.phase === "targeting";
         const layout = getBattleCanvasControlLayout(

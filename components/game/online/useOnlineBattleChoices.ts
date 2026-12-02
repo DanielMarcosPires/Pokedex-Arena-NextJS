@@ -31,13 +31,8 @@ const SPREAD_OR_SELF_TARGETS = new Set([
 ]);
 
 function createInitialChoices(request: SimulatorRequest | null): Array<string | null> {
-    const count = Math.max(
-        request?.active?.length ?? 0,
-        request?.forceSwitch?.length ?? 0
-    );
-    return Array.from({ length: count }, (_, index) =>
-        request?.forceSwitch && !request.forceSwitch[index] ? "pass" : null
-    );
+    const count = request?.active?.length ?? 0;
+    return Array.from({ length: count }, () => null);
 }
 
 export function useOnlineBattleChoices({
@@ -110,14 +105,7 @@ export function useOnlineBattleChoices({
         }
     }, [request]);
 
-    const hasForcedSwitch = Boolean(request?.forceSwitch?.some(Boolean));
-    const switchOnly = Boolean(
-        request?.forceSwitch && (!request.active?.length || hasForcedSwitch)
-    );
-    const slotCount = Math.max(
-        request?.active?.length ?? 0,
-        request?.forceSwitch?.length ?? 0
-    );
+    const slotCount = request?.active?.length ?? 0;
     const partyRequests = useMemo(() => request?.side?.pokemon ?? [], [request]);
 
     const activePartyIndexByRequest = useMemo(() => {
@@ -170,36 +158,6 @@ export function useOnlineBattleChoices({
 
         return activeIndexes;
     }, [activePartyIndexByRequest, partyRequests, battleState.playerActiveIndexes]);
-
-    const availableSwitchIndexes = useMemo(
-        () =>
-            ownParty.flatMap((member, index) => {
-                const requestEntry = [...activePartyIndexByRequest.entries()].find(
-                    ([, partyIndex]) => partyIndex === index
-                );
-                const requestedMember = requestEntry
-                    ? partyRequests[requestEntry[0]]
-                    : undefined;
-                const isActive =
-                    activePartyIndexes.has(index) || Boolean(requestedMember?.active);
-                const isAlive = requestedMember
-                    ? isRequestMemberAvailable(requestedMember.condition)
-                    : summaryFallbackAlive(battleState.playerParty, index, member);
-                return isAlive &&
-                    !isActive &&
-                    !usedSwitchIndexes.includes(index)
-                    ? [index]
-                    : [];
-            }),
-        [
-            ownParty,
-            activePartyIndexByRequest,
-            partyRequests,
-            battleState.playerParty,
-            activePartyIndexes,
-            usedSwitchIndexes,
-        ]
-    );
 
     function setPendingTarget(
         value: {
@@ -301,24 +259,10 @@ export function useOnlineBattleChoices({
         currentSlot >= 0 &&
         !alreadySubmittedCurrentRequest;
 
-    const canChoose =
-        !isFinished &&
-        (!isExecuting || switchOnly || hasForcedSwitch) &&
-        hasPendingRequestChoice;
-
-    const switchMenuVisible =
-        !teamPreview &&
-        !isFinished &&
-        (!isExecuting || switchOnly || hasForcedSwitch) &&
-        hasPendingRequestChoice &&
-        (manualSwitchSlot !== null || switchOnly || hasForcedSwitch);
-
-    const canPassSwitch =
-        (switchOnly || hasForcedSwitch) &&
-        availableSwitchIndexes.length === 0 &&
-        currentSlot >= 0;
-    const canCancelSwitch =
-        manualSwitchSlot !== null && !switchOnly && !hasForcedSwitch;
+    const canChoose = !isFinished && !isExecuting && hasPendingRequestChoice;
+    const switchMenuVisible = canChoose && manualSwitchSlot !== null;
+    const canPassSwitch = false;
+    const canCancelSwitch = manualSwitchSlot !== null;
 
     const currentActiveRequestIndex =
         currentSlot >= 0
@@ -400,8 +344,6 @@ export function useOnlineBattleChoices({
         submittedForRequest,
         submitting,
         teamPreview,
-        switchOnly,
-        hasForcedSwitch,
         isFinished,
         canChoose,
         switchMenuVisible,
