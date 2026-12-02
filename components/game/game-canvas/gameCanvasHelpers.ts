@@ -10,6 +10,30 @@ export const MAX_TEAM_SIZE = 6;
 
 export type ConvertedCombatant = Awaited<ReturnType<typeof toBattleCombatant>>;
 type BattleMoveItem = ConvertedCombatant["moves"][number];
+type BattleStatus = NonNullable<BattlePartyMember["status"]>;
+
+const VALID_STATUSES = new Set<BattleStatus>([
+    "poison",
+    "bad-poison",
+    "sleep",
+    "burn",
+    "paralysis",
+    "freeze",
+]);
+
+export interface HudPartyMemberLike {
+    pokemon?: SelectablePokemon;
+    name?: string;
+    currentHp?: number;
+    hp?: number;
+    maxHp?: number;
+    totalHp?: number;
+    isFainted?: boolean;
+    fainted?: boolean;
+    isActive?: boolean;
+    active?: boolean;
+    status?: string | null;
+}
 
 export interface TowerBattleOverride {
     title: string;
@@ -32,11 +56,40 @@ function toMoveSlug(value: string): string {
         .replace(/^-|-$/g, "");
 }
 
+function resolveCurrentHp(entry: HudPartyMemberLike): number | null {
+    if (typeof entry.currentHp === "number") return entry.currentHp;
+    if (typeof entry.hp === "number") return entry.hp;
+    return null;
+}
+
+function resolveMaxHp(entry: HudPartyMemberLike): number {
+    if (typeof entry.maxHp === "number" && entry.maxHp > 0) return entry.maxHp;
+    if (typeof entry.totalHp === "number" && entry.totalHp > 0) return entry.totalHp;
+    return 100;
+}
+
+function isMemberFainted(entry: HudPartyMemberLike): boolean {
+    if (entry.isFainted || entry.fainted) return true;
+    const hp = resolveCurrentHp(entry);
+    return hp !== null && hp <= 0;
+}
+
+function isMemberActive(entry: HudPartyMemberLike): boolean {
+    return !isMemberFainted(entry) && Boolean(entry.isActive ?? entry.active);
+}
+
+function parseBattleStatus(status: string | undefined): BattleStatus | undefined {
+    if (!status) return undefined;
+    return VALID_STATUSES.has(status as BattleStatus)
+        ? (status as BattleStatus)
+        : undefined;
+}
+
 export function applyChosenMovesToCombatant(
     combatant: ConvertedCombatant,
-    chosenMoves: PokemonMoveOption[] | undefined
+    chosenMoves: readonly PokemonMoveOption[] = []
 ): ConvertedCombatant {
-    if (!chosenMoves?.length) return combatant;
+    if (chosenMoves.length === 0) return combatant;
 
     const currentMoves: BattleMoveItem[] = Array.isArray(combatant.moves)
         ? combatant.moves
@@ -48,10 +101,7 @@ export function applyChosenMovesToCombatant(
 
         const existingMatch = currentMoves.find((move) => {
             if (!move || typeof move !== "object") return false;
-            const moveObj = move as unknown as Record<string, unknown>;
-            const existingSlug = toMoveSlug(
-                String(moveObj.name ?? moveObj.id ?? "")
-            );
+            const existingSlug = toMoveSlug(String(move.name ?? move.id ?? ""));
             return existingSlug === chosenSlug;
         });
 
@@ -78,8 +128,7 @@ export function applyChosenMovesToCombatant(
         const description =
             knownConfig?.description ??
             chosen.description ??
-            (existingMatch as unknown as { description?: string } | undefined)
-                ?.description ??
+            existingMatch?.description ??
             "Golpe sem descrição disponível.";
 
         return {
@@ -111,110 +160,51 @@ export function applyChosenMovesToCombatant(
 }
 
 export function buildPartyPokeballSlots(
-    party: unknown[] | undefined,
-    fallbackTeam: SelectablePokemon[]
+    party: readonly HudPartyMemberLike[] = [],
+    fallbackTeam: readonly SelectablePokemon[] = []
 ): PartySlotState[] {
-    const source = Array.isArray(party) && party.length > 0 ? party : fallbackTeam;
+    const source: readonly HudPartyMemberLike[] =
+        party.length > 0 ? party : fallbackTeam;
 
     return Array.from({ length: MAX_TEAM_SIZE }, (_, index) => {
-        const item = source[index];
-        if (!item || typeof item !== "object") return "empty";
-
-        const entry = item as Record<string, unknown>;
-        const currentHp =
-            typeof entry.currentHp === "number"
-                ? entry.currentHp
-                : typeof entry.hp === "number"
-                  ? entry.hp
-                  : undefined;
-        const isFainted =
-            Boolean(entry.isFainted) ||
-            Boolean(entry.fainted) ||
-            (typeof currentHp === "number" && currentHp <= 0);
-
-        if (isFainted) return "fainted";
-
-        const isActive = Boolean(entry.isActive) || Boolean(entry.active);
-        return isActive ? "active" : "available";
+        const entry = source[index];
+        if (!entry) return "empty";
+        if (isMemberFainted(entry)) return "fainted";
+        return isMemberActive(entry) ? "active" : "available";
     });
 }
 
 export function buildPlayerSwitchMembers(
-    party: unknown[] | undefined,
-    fallbackTeam: SelectablePokemon[]
+    party: readonly HudPartyMemberLike[] = [],
+    fallbackTeam: readonly SelectablePokemon[] = []
 ): BattlePartyMember[] {
-    const length = Math.max(
-        Array.isArray(party) ? party.length : 0,
-        fallbackTeam.length
-    );
+    const length = Math.max(party.length, fallbackTeam.length);
 
     return Array.from({ length }, (_, index) => {
-        const hudEntry =
-            Array.isArray(party) && party[index] && typeof party[index] === "object"
-                ? (party[index] as Record<string, unknown>)
-                : {};
-        const fallbackPoke = fallbackTeam[index] ?? { name: `Pokémon ${index + 1}` };
-        const pokemon =
-            (hudEntry.pokemon as SelectablePokemon | undefined) ?? fallbackPoke;
-        const maxHp =
-            typeof hudEntry.maxHp === "number"
-                ? hudEntry.maxHp
-                : typeof hudEntry.totalHp === "number"
-                  ? hudEntry.totalHp
-                  : 100;
-        const currentHp =
-            typeof hudEntry.currentHp === "number"
-                ? hudEntry.currentHp
-                : typeof hudEntry.hp === "number"
-                  ? hudEntry.hp
-                  : maxHp;
-        const isFainted =
-            Boolean(hudEntry.isFainted) ||
-            Boolean(hudEntry.fainted) ||
-            currentHp <= 0;
-        const isActive =
-            !isFainted && (Boolean(hudEntry.isActive) || Boolean(hudEntry.active));
-        const status =
-            hudEntry.status === "poison" ||
-            hudEntry.status === "bad-poison" ||
-            hudEntry.status === "sleep" ||
-            hudEntry.status === "burn" ||
-            hudEntry.status === "paralysis" ||
-            hudEntry.status === "freeze"
-                ? hudEntry.status
-                : undefined;
+        const hudEntry = party[index] ?? {};
+        const fallbackPoke = fallbackTeam[index] ?? {
+            name: `Pokémon ${index + 1}`,
+        };
+        const pokemon = hudEntry.pokemon ?? fallbackPoke;
+        const maxHp = resolveMaxHp(hudEntry);
+        const currentHp = resolveCurrentHp(hudEntry) ?? maxHp;
+        const isFainted = isMemberFainted(hudEntry) || currentHp <= 0;
 
         return {
             index,
             pokemon,
             currentHp,
             maxHp,
-            status,
-            isActive,
+            status: parseBattleStatus(hudEntry.status ?? ""),
+            isActive: !isFainted && isMemberActive(hudEntry),
             isFainted,
         };
     });
 }
 
-export function areAllFainted(party: unknown[] | undefined): boolean {
-    if (!Array.isArray(party) || party.length === 0) return false;
-    const populatedMembers = party.filter(
-        (member): member is Record<string, unknown> =>
-            Boolean(member) && typeof member === "object"
-    );
-    if (populatedMembers.length === 0) return false;
-
-    return populatedMembers.every((entry) => {
-        const hp =
-            typeof entry.currentHp === "number"
-                ? entry.currentHp
-                : typeof entry.hp === "number"
-                  ? entry.hp
-                  : undefined;
-        return (
-            Boolean(entry.isFainted) ||
-            Boolean(entry.fainted) ||
-            (typeof hp === "number" && hp <= 0)
-        );
-    });
+export function areAllFainted(
+    party: readonly HudPartyMemberLike[] = []
+): boolean {
+    if (party.length === 0) return false;
+    return party.every((entry) => isMemberFainted(entry));
 }

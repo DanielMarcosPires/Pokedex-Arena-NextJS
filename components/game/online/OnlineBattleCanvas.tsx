@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { BattleCenterStage } from "@/components/game/battle-hud/BattleCenterStage";
+import { BattlePerspectiveSlot } from "@/components/game/battle-hud/BattlePerspectiveSlot";
 import {
     type BattleRenderState,
     type BattleSide,
@@ -11,29 +12,31 @@ import {
 } from "@/game/battle/BattleRenderer";
 import { renderBattleVignette } from "@/game/battle/BattleIntroVignette";
 import { renderBattleVictoryVignette } from "@/game/battle/BattleVictoryVignette";
-import { BattleMusicController } from "@/game/battle/BattleMusic";
 import type { BattleCombatant } from "@/game/battle/BattleStats";
 import { toFrontSpriteUrl } from "@/game/battle/spriteUtils";
 import { Engine } from "@/game/engine/core/Engine";
 import { AssetLoader } from "@/game/engine/graphics/AssetLoader";
-import {
-    BATTLE_1V1_MUSIC,
-    INTRO_VIGNETTE_DURATION,
-    VICTORY_MUSIC,
-} from "@/game/scenes/battle-scene/types";
+import { INTRO_VIGNETTE_DURATION } from "@/game/scenes/battle-scene/types";
 
-interface OnlineBattleCanvasProps {
+export interface BattleStageParticipants {
+    ownParty: BattleCombatant[];
+    enemyParty: BattleCombatant[];
+    ownName: string;
+    enemyName: string;
+}
+
+export interface BattleStageControls {
+    locked?: boolean;
+    onSelectMove: (index: number) => void;
+    onSelectTarget: (index: number) => void;
+    onRequestSwitch: () => void;
+}
+
+export interface BattleStageViewProps {
+    perspective: "owner" | "guest";
     renderState: BattleRenderState;
-    ownerParty: BattleCombatant[];
-    guestParty: BattleCombatant[];
-    playerName: string;
-    opponentName: string;
-    teamPreview: boolean;
-    teamPreviewPending: boolean;
-    switchMenuVisible: boolean;
-    onMoveSelected: (index: number) => void;
-    onTargetSelected: (index: number) => void;
-    onSwitchRequested: () => void;
+    participants: BattleStageParticipants;
+    controls: BattleStageControls;
 }
 
 function isInside(
@@ -49,18 +52,12 @@ function isInside(
     );
 }
 
-type AnimatedVisualState = Pick<
+type VisualTimers = Pick<
     BattleRenderState,
-    | "shake"
-    | "attackTimer"
-    | "activeMoveEffect"
-    | "introTimer"
-    | "victoryElapsed"
+    "shake" | "attackTimer" | "activeMoveEffect" | "introTimer" | "victoryElapsed"
 >;
 
-function createAnimatedVisualState(
-    state: BattleRenderState
-): AnimatedVisualState {
+function cloneVisualTimers(state: BattleRenderState): VisualTimers {
     return {
         shake: {
             player: [...state.shake.player],
@@ -82,139 +79,91 @@ function createAnimatedVisualState(
     };
 }
 
-function advanceVisualTimers(state: AnimatedVisualState, delta: number): void {
-    const decrease = (side: BattleSide) => {
-        state.shake[side] = state.shake[side].map((time) =>
-            Math.max(0, time - delta)
+function stepVisualTimers(timers: VisualTimers, delta: number): void {
+    const stepSide = (side: BattleSide) => {
+        timers.shake[side] = timers.shake[side].map((t) =>
+            Math.max(0, t - delta)
         ) as [number, number];
-        state.attackTimer[side] = state.attackTimer[side].map((time) =>
-            Math.max(0, time - delta)
+        timers.attackTimer[side] = timers.attackTimer[side].map((t) =>
+            Math.max(0, t - delta)
         ) as [number, number];
     };
-    decrease("player");
-    decrease("enemy");
+    stepSide("player");
+    stepSide("enemy");
 
-    if (state.activeMoveEffect) {
-        const elapsed = state.activeMoveEffect.elapsed + delta;
-        if (elapsed >= state.activeMoveEffect.duration) {
-            state.activeMoveEffect = null;
+    if (timers.activeMoveEffect) {
+        const nextElapsed = timers.activeMoveEffect.elapsed + delta;
+        if (nextElapsed >= timers.activeMoveEffect.duration) {
+            timers.activeMoveEffect = null;
         } else {
-            state.activeMoveEffect.elapsed = elapsed;
+            timers.activeMoveEffect.elapsed = nextElapsed;
         }
     }
 
-    state.introTimer = Math.max(0, (state.introTimer ?? 0) - delta);
+    timers.introTimer = Math.max(0, (timers.introTimer ?? 0) - delta);
 }
 
-export function OnlineBattleCanvas({
+function buildSpriteEntries(participants: BattleStageParticipants) {
+    const { ownParty, enemyParty } = participants;
+    return [
+        ...ownParty.map((member, index) => ({
+            key: `player_${index}`,
+            src: member.spriteUrl,
+            crossOrigin: "anonymous",
+        })),
+        ...enemyParty.map((member, index) => ({
+            key: `enemy_${index}`,
+            src: toFrontSpriteUrl(member.spriteUrl),
+            crossOrigin: "anonymous",
+        })),
+        ...(ownParty[0]?.spriteUrl
+            ? [
+                  {
+                      key: "vignette_player_leader",
+                      src: ownParty[0].spriteUrl,
+                      crossOrigin: "anonymous",
+                  },
+              ]
+            : []),
+        ...(enemyParty[0]?.spriteUrl
+            ? [
+                  {
+                      key: "vignette_enemy_leader",
+                      src: toFrontSpriteUrl(enemyParty[0].spriteUrl),
+                      crossOrigin: "anonymous",
+                  },
+              ]
+            : []),
+    ].filter((entry) => Boolean(entry.src));
+}
+
+export function BattleStageView({
+    perspective,
     renderState,
-    ownerParty,
-    guestParty,
-    playerName,
-    opponentName,
-    teamPreview,
-    teamPreviewPending,
-    switchMenuVisible,
-    onMoveSelected,
-    onTargetSelected,
-    onSwitchRequested,
-}: OnlineBattleCanvasProps) {
+    participants,
+    controls,
+}: BattleStageViewProps) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const engineRef = useRef<Engine | null>(null);
     const assetsRef = useRef<AssetLoader | null>(null);
-    const musicRef = useRef<BattleMusicController | null>(null);
-    const animationStateRef = useRef(createAnimatedVisualState(renderState));
-    const renderDataRef = useRef({
-        renderState,
-        teamPreview,
-        teamPreviewPending,
-        switchMenuVisible,
-        playerName,
-        opponentName,
-        guestParty,
-        ownerParty,
-    });
+    const timersRef = useRef<VisualTimers>(cloneVisualTimers(renderState));
+    const latestRef = useRef({ renderState, participants, controls });
+
     const [assetsReady, setAssetsReady] = useState(false);
     const [renderError, setRenderError] = useState<string | null>(null);
-    renderDataRef.current = {
-        renderState,
-        teamPreview,
-        teamPreviewPending,
-        switchMenuVisible,
-        playerName,
-        opponentName,
-        guestParty,
-        ownerParty,
-    };
 
-    const spriteEntries = useMemo(
-        () =>
-            [
-                ...guestParty.map((member, index) => ({
-                    key: `player_${index}`,
-                    src: member.spriteUrl,
-                })),
-                ...ownerParty.map((member, index) => ({
-                    key: `enemy_${index}`,
-                    src: toFrontSpriteUrl(member.spriteUrl),
-                })),
-                ...(guestParty[0]?.spriteUrl
-                    ? [
-                          {
-                              key: "vignette_player_leader",
-                              src: guestParty[0].spriteUrl,
-                          },
-                      ]
-                    : []),
-                ...(ownerParty[0]?.spriteUrl
-                    ? [
-                          {
-                              key: "vignette_enemy_leader",
-                              src: toFrontSpriteUrl(ownerParty[0].spriteUrl),
-                          },
-                      ]
-                    : []),
-            ]
-                .filter((entry) => Boolean(entry.src))
-                .map((entry) => ({ ...entry, crossOrigin: "anonymous" })),
-        [ownerParty, guestParty]
-    );
+    latestRef.current = { renderState, participants, controls };
+
+    const spriteSignature = useMemo(() => {
+        const ownUrls = participants.ownParty.map((m) => m.spriteUrl ?? "").join("|");
+        const enemyUrls = participants.enemyParty
+            .map((m) => toFrontSpriteUrl(m.spriteUrl) ?? "")
+            .join("|");
+        return `${ownUrls}##${enemyUrls}`;
+    }, [participants.ownParty, participants.enemyParty]);
 
     useEffect(() => {
-        const music = new BattleMusicController();
-        musicRef.current = music;
-        return () => {
-            music.destroy();
-            musicRef.current = null;
-        };
-    }, []);
-
-    const musicMode =
-        renderState.phase === "finished"
-            ? renderState.winnerSide
-                ? "victory"
-                : "stopped"
-            : "battle";
-
-    useEffect(() => {
-        const music = musicRef.current;
-        if (!music) return;
-        if (musicMode === "stopped") {
-            music.stop();
-            return;
-        }
-
-        const track = musicMode === "victory" ? VICTORY_MUSIC : BATTLE_1V1_MUSIC;
-        music.playLoop(track.src, {
-            volume: track.volume,
-            startAt: "startAt" in track ? track.startAt : undefined,
-            loopStart: track.loopStart,
-            loopEnd: track.loopEnd,
-        });
-    }, [musicMode]);
-
-    useEffect(() => {
-        animationStateRef.current = createAnimatedVisualState(renderState);
+        timersRef.current = cloneVisualTimers(renderState);
     }, [
         renderState.shake,
         renderState.attackTimer,
@@ -229,11 +178,14 @@ export function OnlineBattleCanvas({
 
         const engine = new Engine(canvas);
         const assets = new AssetLoader();
+        const spriteEntries = buildSpriteEntries(latestRef.current.participants);
         let cancelled = false;
         engineRef.current = engine;
         assetsRef.current = assets;
 
         setAssetsReady(false);
+        setRenderError(null);
+
         void assets
             .loadImages(spriteEntries)
             .then(() => {
@@ -256,7 +208,7 @@ export function OnlineBattleCanvas({
             engineRef.current = null;
             assetsRef.current = null;
         };
-    }, [spriteEntries]);
+    }, [spriteSignature]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -272,6 +224,7 @@ export function OnlineBattleCanvas({
 
         let frameId = 0;
         let previousTime: number | null = null;
+
         const renderFrame = (time: number) => {
             const delta =
                 previousTime === null
@@ -279,47 +232,50 @@ export function OnlineBattleCanvas({
                     : Math.min(Math.max(0, (time - previousTime) / 1000), 0.1);
             previousTime = time;
 
-            const data = renderDataRef.current;
-            const visuals = animationStateRef.current;
-            advanceVisualTimers(visuals, delta);
-            if (
-                data.renderState.phase === "finished" &&
-                data.renderState.winnerSide
-            ) {
-                visuals.victoryElapsed = (visuals.victoryElapsed ?? 0) + delta;
+            const { renderState: currentState, participants: currentParticipants } =
+                latestRef.current;
+            const timers = timersRef.current;
+
+            stepVisualTimers(timers, delta);
+            if (currentState.phase === "finished" && currentState.winnerSide) {
+                timers.victoryElapsed = (timers.victoryElapsed ?? 0) + delta;
             }
 
-            const state = { ...data.renderState, ...visuals };
-            renderBattleScene(context, engine, assets, state);
+            const frameState: BattleRenderState = { ...currentState, ...timers };
+            renderBattleScene(context, engine, assets, frameState);
 
-            if (state.introTimer && state.introTimer > 0) {
+            if (frameState.introTimer && frameState.introTimer > 0) {
                 renderBattleVignette(context, assets, {
-                    width: state.width,
-                    height: state.height,
-                    elapsed: INTRO_VIGNETTE_DURATION - state.introTimer,
+                    width: frameState.width,
+                    height: frameState.height,
+                    elapsed: INTRO_VIGNETTE_DURATION - frameState.introTimer,
                     duration: INTRO_VIGNETTE_DURATION,
-                    playerLeader: data.guestParty[0],
-                    enemyLeader: data.ownerParty[0],
-                    playerLabel: data.playerName,
-                    enemyLabel: data.opponentName,
+                    playerLeader: currentParticipants.ownParty[0],
+                    enemyLeader: currentParticipants.enemyParty[0],
+                    playerLabel: currentParticipants.ownName,
+                    enemyLabel: currentParticipants.enemyName,
                 });
             }
 
-            if (state.phase === "finished" && state.winnerSide) {
-                const playerWon = state.winnerSide === "player";
+            if (frameState.phase === "finished" && frameState.winnerSide) {
+                const playerWon = frameState.winnerSide === "player";
                 renderBattleVictoryVignette(context, assets, {
-                    width: state.width,
-                    height: state.height,
-                    elapsed: state.victoryElapsed ?? 0,
-                    winnerLabel: playerWon ? data.playerName : data.opponentName,
-                    winnerSide: state.winnerSide,
-                    featuredPokemon: playerWon ? state.player : state.enemy,
+                    width: frameState.width,
+                    height: frameState.height,
+                    elapsed: frameState.victoryElapsed ?? 0,
+                    winnerLabel: playerWon
+                        ? currentParticipants.ownName
+                        : currentParticipants.enemyName,
+                    winnerSide: frameState.winnerSide,
+                    featuredPokemon: playerWon
+                        ? frameState.player
+                        : frameState.enemy,
                     primaryImageKey: playerWon
                         ? "vignette_player_leader"
                         : "vignette_enemy_leader",
                     fallbackImageKey: playerWon
-                        ? `player_${state.activePlayerIndex}`
-                        : `enemy_${state.activeEnemyIndex}`,
+                        ? `player_${frameState.activePlayerIndex}`
+                        : `enemy_${frameState.activeEnemyIndex}`,
                 });
             }
 
@@ -331,12 +287,20 @@ export function OnlineBattleCanvas({
     }, [assetsReady]);
 
     function handlePointerDown(event: PointerEvent<HTMLCanvasElement>): void {
+        const { renderState: currentState, controls: currentControls } =
+            latestRef.current;
         if (
             !assetsReady ||
-            teamPreview ||
-            teamPreviewPending ||
-            switchMenuVisible ||
-            (animationStateRef.current.introTimer ?? 0) > 0
+            currentControls.locked ||
+            (timersRef.current.introTimer ?? 0) > 0
+        ) {
+            return;
+        }
+
+        if (
+            currentState.phase !== "choosing" &&
+            currentState.phase !== "targeting" &&
+            currentState.phase !== "switching"
         ) {
             return;
         }
@@ -354,39 +318,39 @@ export function OnlineBattleCanvas({
         const x = (event.clientX - rect.left - offsetX) / scale;
         const y = (event.clientY - rect.top - offsetY) / scale;
 
-        if (
-            renderState.phase !== "choosing" &&
-            renderState.phase !== "targeting" &&
-            renderState.phase !== "switching"
-        ) {
-            return;
-        }
-
-        const isTargeting = renderState.phase === "targeting";
+        const isTargeting = currentState.phase === "targeting";
         const layout = getBattleCanvasControlLayout(
             canvas.width,
             canvas.height,
             isTargeting
-                ? renderState.targetOptions?.length ?? 0
-                : renderState.moves?.length ?? 0,
-            renderState.phase
+                ? currentState.targetOptions?.length ?? 0
+                : currentState.moves?.length ?? 0,
+            currentState.phase
         );
+
         const clickedOption = layout.moveRects.findIndex((moveRect) =>
             isInside(x, y, moveRect)
         );
         if (clickedOption >= 0) {
-            if (!isTargeting && renderState.moves?.[clickedOption]?.disabled) {
+            if (!isTargeting && currentState.moves?.[clickedOption]?.disabled) {
                 return;
             }
-            if (isTargeting) onTargetSelected(clickedOption);
-            else onMoveSelected(clickedOption);
+            if (isTargeting) currentControls.onSelectTarget(clickedOption);
+            else currentControls.onSelectMove(clickedOption);
             return;
         }
 
         if (layout.switchRect && isInside(x, y, layout.switchRect)) {
-            onSwitchRequested();
+            currentControls.onRequestSwitch();
         }
     }
+
+    const activeEnemy =
+        participants.enemyParty[renderState.activeEnemyIndex] ??
+        participants.enemyParty[0];
+    const activeOwn =
+        participants.ownParty[renderState.activePlayerIndex] ??
+        participants.ownParty[0];
 
     return (
         <div className="space-y-2">
@@ -395,7 +359,20 @@ export function OnlineBattleCanvas({
                 loading={!assetsReady && !renderError}
                 loadingMessage="Carregando sprites da batalha..."
                 onPointerDown={handlePointerDown}
-            />
+                perspective={perspective}
+                isSwitching={renderState.phase === "switching"}
+            >
+                <BattlePerspectiveSlot
+                    side="opponent"
+                    spriteUrl={activeEnemy?.spriteUrl}
+                    label={activeEnemy?.name}
+                />
+                <BattlePerspectiveSlot
+                    side="player"
+                    spriteUrl={activeOwn?.spriteUrl}
+                    label={activeOwn?.name}
+                />
+            </BattleCenterStage>
             {renderError && (
                 <p
                     role="alert"
