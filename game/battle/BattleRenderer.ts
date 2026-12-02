@@ -73,6 +73,9 @@ export interface BattleRenderState {
     shake: Record<BattleSide, [number, number]>;
     attackTimer: Record<BattleSide, [number, number]>;
     activeMoveEffect: RenderedMoveEffect | null;
+    introTimer?: number;
+    victoryElapsed?: number;
+    winnerSide?: BattleSide | null;
 }
 
 export function getArenaLayout(width: number, height: number): ArenaLayout {

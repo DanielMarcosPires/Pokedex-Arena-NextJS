@@ -58,9 +58,9 @@ export function OnlineRoomPanel({
     }
 
     return (
-        <section className="mx-auto w-full max-w-4xl rounded-2xl border border-violet-500/30 bg-slate-900/90 p-5 text-slate-100 shadow-xl">
+        <section className="w-full rounded-2xl border border-violet-500/30 bg-slate-900/90 p-5 text-slate-100 shadow-xl">
             <div className="mb-4 text-center">
-                <p className="text-xs font-bold uppercase tracking-[0.2em] text-violet-300">
+                <p className="text-xl font-bold uppercase tracking-[0.2em] text-violet-300">
                     Sala online
                 </p>
                 <h2 className="mt-1 text-xl font-black text-white">

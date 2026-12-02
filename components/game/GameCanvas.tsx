@@ -1389,11 +1389,10 @@ export function GameCanvas() {
                         throw new Error("A conexão com a sala foi encerrada.");
                     }
                     await room.connection.send("opponent-choice", { choice });
-                }}
+                } }
                 onLeave={() => {
                     void leaveOnlineRoom();
-                }}
-            />
+                } } playerName={"Player 1"} opponentName={"Player 2"}            />
         );
     }
 
@@ -1445,7 +1444,7 @@ export function GameCanvas() {
                     {onlineRoomError}
                 </p>
             )}
-
+            
             <BattleCenterStage
                 canvasRef={canvasRef}
                 loading={startingBattle}

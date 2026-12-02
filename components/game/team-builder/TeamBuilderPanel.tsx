@@ -93,7 +93,7 @@ export function TeamBuilderPanel({
     }
 
     return (
-        <div className="mx-auto w-full max-w-350 space-y-4 px-2 py-2 text-slate-100">
+        <div className="w-full space-y-4 px-2 py-2 text-slate-100">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-900/90 p-4">
                 <div>
                     <h2 className="text-base font-bold text-white sm:text-lg">

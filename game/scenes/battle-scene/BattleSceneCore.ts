@@ -210,6 +210,24 @@ export abstract class BattleSceneCore {
             enemyParty: toPartySummary(this.enemyParty, this.activeEnemyIndexes),
             playerActiveIndexes: this.activePlayerIndexes,
             enemyActiveIndexes: this.activeEnemyIndexes,
+            shake: {
+                player: [...this.shake.player],
+                enemy: [...this.shake.enemy],
+            },
+            attackTimer: {
+                player: [...this.attackTimer.player],
+                enemy: [...this.attackTimer.enemy],
+            },
+            activeMoveEffect: this.activeMoveEffect
+                ? {
+                      ...this.activeMoveEffect,
+                      from: { ...this.activeMoveEffect.from },
+                      to: { ...this.activeMoveEffect.to },
+                  }
+                : null,
+            introTimer: this.introTimer,
+            victoryElapsed: this.victoryElapsed,
+            winnerSide: this.winnerSide,
             message: this.statusMessage,
         });
     }

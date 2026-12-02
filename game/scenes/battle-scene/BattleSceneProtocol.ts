@@ -70,6 +70,10 @@ export abstract class BattleSceneProtocol extends BattleSceneCore {
                         const slot: 0 | 1 = /^[p][12]b/.test(actor) ? 1 : 0;
                         this.shake[side][slot] = 0.3;
                         playHitEffectivenessAudio(effectiveness, 0.8);
+                        this.engine.events.emit("battle:audio", {
+                            kind: "hit",
+                            effectiveness,
+                        });
                     }
                 });
             } else if (command === "faint") {
@@ -238,6 +242,10 @@ export abstract class BattleSceneProtocol extends BattleSceneCore {
         this.activeMoveEffect = next.effect;
         this.statusMessage = next.message;
         playMoveAudio(next.move, 0.8);
+        this.engine.events.emit("battle:audio", {
+            kind: "move",
+            moveId: next.move.id,
+        });
         this.emitBattleState();
     }
 
