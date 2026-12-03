@@ -13,6 +13,7 @@ import type { CanvasPokeballState } from "@/game/scenes/BattleScene";
 import type { Point2D } from "@/game/battle/Moves/MoveEffects";
 
 export interface ChoiceTarget {
+    name: string;
     choice: number;
     label: string;
     side: "player" | "enemy";

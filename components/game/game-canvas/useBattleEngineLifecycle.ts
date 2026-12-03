@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type RefObject, type SetStateAction } from "react";
+import {
+    useEffect,
+    useRef,
+    useState,
+    type Dispatch,
+    type MutableRefObject,
+    type RefObject,
+    type SetStateAction,
+} from "react";
 import { Engine } from "@/game/engine/core/Engine";
 import { toBattleCombatant } from "@/game/battle/BattleAdapter";
 import type { BattleCombatant } from "@/game/battle/BattleStats";
@@ -65,11 +73,24 @@ export function useBattleEngineLifecycle({
     const sceneRef = useRef<BattleScene | null>(null);
     const engineRef = useRef<Engine | null>(null);
     const towerVictoryHandledRef = useRef(false);
-    const lastRoomStateSentAtRef = useRef(0);
-    const lastSentPhaseRef = useRef<string | null>(null);
-    const lastSentStatusRef = useRef<string | null>(null);
+    const lastSyncKeyRef = useRef<string>("");
     const [startingBattle, setStartingBattle] = useState(false);
     const [hud, setHud] = useState<HudState>(INITIAL_HUD);
+
+    const latestConfigRef = useRef({
+        playerTeam,
+        enemyTeam,
+        playerMovesBySlot,
+        enemyMovesBySlot,
+        battleRuleset,
+    });
+    latestConfigRef.current = {
+        playerTeam,
+        enemyTeam,
+        playerMovesBySlot,
+        enemyMovesBySlot,
+        battleRuleset,
+    };
 
     function stopBattleEngine(): void {
         sceneRef.current = null;
@@ -92,8 +113,15 @@ export function useBattleEngineLifecycle({
                 setHud(INITIAL_HUD);
                 setIsManualSwitchModalOpen(false);
                 towerVictoryHandledRef.current = false;
-                lastSentPhaseRef.current = null;
-                lastSentStatusRef.current = null;
+                lastSyncKeyRef.current = "";
+
+                const {
+                    playerTeam: curPlayerTeam,
+                    enemyTeam: curEnemyTeam,
+                    playerMovesBySlot: curPlayerMoves,
+                    enemyMovesBySlot: curEnemyMoves,
+                    battleRuleset: curRuleset,
+                } = latestConfigRef.current;
 
                 let finalPlayerCombatants: BattleCombatant[];
                 let finalEnemyCombatants: BattleCombatant[];
@@ -107,18 +135,18 @@ export function useBattleEngineLifecycle({
                 } else {
                     const [convertedPlayer, convertedEnemy] = await Promise.all([
                         Promise.all(
-                            playerTeam.map(async (p, idx) =>
+                            curPlayerTeam.map(async (p, idx) =>
                                 applyChosenMovesToCombatant(
                                     await toBattleCombatant(p, "player"),
-                                    playerMovesBySlot[idx]
+                                    curPlayerMoves[idx]
                                 )
                             )
                         ),
                         Promise.all(
-                            enemyTeam.map(async (p, idx) =>
+                            curEnemyTeam.map(async (p, idx) =>
                                 applyChosenMovesToCombatant(
                                     await toBattleCombatant(p, "enemy"),
-                                    enemyMovesBySlot[idx]
+                                    curEnemyMoves[idx]
                                 )
                             )
                         ),
@@ -140,7 +168,7 @@ export function useBattleEngineLifecycle({
                     {
                         ruleset: towerBattle
                             ? { generation: 9, format: "singles", level: 50 }
-                            : onlineBattleSetup?.ruleset ?? battleRuleset,
+                            : onlineBattleSetup?.ruleset ?? curRuleset,
                         remoteOpponent: Boolean(onlineBattleSetup),
                         playerName: onlineBattleSetup
                             ? onlineRoomRef.current?.playerName
@@ -153,58 +181,31 @@ export function useBattleEngineLifecycle({
                 sceneRef.current = scene;
 
                 engine.events.on("battle:state", (payload: unknown) => {
-                    if (!cancelled) {
-                        setHud((prev) => mergeHudState(prev, payload));
-                        const room = onlineRoomRef.current;
-                        const payloadPhase =
-                            typeof payload === "object" &&
-                            payload !== null &&
-                            "phase" in payload &&
-                            typeof payload.phase === "string"
-                                ? payload.phase
-                                : null;
-                        const payloadStatus =
-                            typeof payload === "object" &&
-                            payload !== null &&
-                            "statusMessage" in payload &&
-                            typeof payload.statusMessage === "string"
-                                ? payload.statusMessage
-                                : null;
+                    if (cancelled) return;
+                    setHud((prev) => mergeHudState(prev, payload));
 
-                        const isFinishedPayload = payloadPhase === "finished";
-                        const phaseChanged =
-                            payloadPhase !== null &&
-                            payloadPhase !== lastSentPhaseRef.current;
-                        const statusChanged =
-                            payloadStatus !== null &&
-                            payloadStatus !== lastSentStatusRef.current;
+                    const room = onlineRoomRef.current;
+                    if (!onlineBattleSetup || room?.role !== "owner") return;
 
-                        if (
-                            onlineBattleSetup &&
-                            room?.role === "owner" &&
-                            (isFinishedPayload ||
-                                phaseChanged ||
-                                statusChanged ||
-                                Date.now() - lastRoomStateSentAtRef.current >= 50)
-                        ) {
-                            if (payloadPhase !== null) {
-                                lastSentPhaseRef.current = payloadPhase;
-                            }
-                            if (payloadStatus !== null) {
-                                lastSentStatusRef.current = payloadStatus;
-                            }
-                            lastRoomStateSentAtRef.current = Date.now();
-                            void room.connection
-                                .send("battle-state", payload)
-                                .catch((sendError: unknown) =>
-                                    setOnlineRoomError(
-                                        sendError instanceof Error
-                                            ? sendError.message
-                                            : "Não foi possível sincronizar a batalha."
-                                    )
-                                );
-                        }
+                    const rec =
+                        typeof payload === "object" && payload !== null
+                            ? (payload as Record<string, unknown>)
+                            : {};
+                    const syncKey = `${String(rec.phase ?? "")}|${String(rec.statusMessage ?? "")}|${String(rec.playerHp ?? "")}|${String(rec.enemyHp ?? "")}`;
+                    if (syncKey === lastSyncKeyRef.current && rec.phase !== "finished") {
+                        return;
                     }
+                    lastSyncKeyRef.current = syncKey;
+
+                    void room.connection
+                        .send("battle-state", payload)
+                        .catch((sendError: unknown) =>
+                            setOnlineRoomError(
+                                sendError instanceof Error
+                                    ? sendError.message
+                                    : "Não foi possível sincronizar a batalha."
+                            )
+                        );
                 });
 
                 engine.events.on("battle:remote-request", (payload: unknown) => {
@@ -277,16 +278,7 @@ export function useBattleEngineLifecycle({
             cancelled = true;
             stopBattleEngine();
         };
-    }, [
-        mode,
-        towerBattle,
-        onlineBattleSetup,
-        playerTeam,
-        enemyTeam,
-        playerMovesBySlot,
-        enemyMovesBySlot,
-        battleRuleset,
-    ]);
+    }, [mode, towerBattle, onlineBattleSetup]);
 
     useEffect(() => {
         if (mode !== "battle" || !towerBattle || towerVictoryHandledRef.current) return;

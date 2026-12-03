@@ -7,27 +7,23 @@ export class BattleTurnPhases {
         return this.current;
     }
 
-    reset(): void {
+    startTurn(): void {
         this.current = "initial";
     }
 
     beginInitial(): void {
-        this.current = "initial";
+        this.startTurn();
     }
 
     beginResolution(): void {
-        if (this.current === "initial") {
-            this.current = "resolution";
-        }
+        this.current = "resolution";
     }
 
     beginFinal(): void {
         this.current = "final";
     }
 
-    completeFinal(): void {
-        if (this.current === "final") {
-            this.current = "initial";
-        }
+    reset(): void {
+        this.current = "initial";
     }
 }

@@ -152,6 +152,21 @@ export abstract class BattleSceneCore {
         return this.choosingPokemon?.moves ?? [];
     }
 
+    protected startNewTurnPhase(): void {
+        this.turnPhases.startTurn();
+        this.emitBattleState();
+    }
+
+    protected enterResolutionPhase(): void {
+        this.turnPhases.beginResolution();
+        this.emitBattleState();
+    }
+
+    protected enterFinalPhase(): void {
+        this.turnPhases.beginFinal();
+        this.emitBattleState();
+    }
+
     protected resetBattleState(): void {
         this.turnPhases.reset();
         this.simulatorRequest = null;

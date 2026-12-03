@@ -195,7 +195,7 @@ export function useOnlineRoomSession({
                 party?: unknown;
             } | null;
             if (
-                message.senderId !== room.opponentId ||
+                (room.opponentId && message.senderId !== room.opponentId) ||
                 !data ||
                 typeof data.ready !== "boolean" ||
                 (data.ready && !isBattleParty(data.party))
@@ -212,6 +212,8 @@ export function useOnlineRoomSession({
             }
             const nextRoom = {
                 ...room,
+                opponentId: message.senderId,
+                opponentConnected: true,
                 guestReady: data.ready,
                 guestTeam: data.ready ? (data.party as BattleCombatant[]) : null,
                 opponentName: typeof data.name === "string" ? data.name : room.opponentName,
@@ -266,10 +268,18 @@ export function useOnlineRoomSession({
 
         if (message.type === "opponent-choice" && room.role === "owner") {
             const data = message.payload as { choice?: unknown } | null;
-            if (
-                message.senderId === room.opponentId &&
-                typeof data?.choice === "string"
-            ) {
+            const isValidSender = room.opponentId
+                ? message.senderId === room.opponentId
+                : Boolean(message.senderId);
+            if (isValidSender && typeof data?.choice === "string") {
+                if (!room.opponentId && message.senderId) {
+                    const nextOpponentId = message.senderId;
+                    updateOnlineRoom((current) =>
+                        current
+                            ? { ...current, opponentId: nextOpponentId, opponentConnected: true }
+                            : current
+                    );
+                }
                 sceneRef.current?.submitRemoteOpponentChoice(data.choice);
             }
             return;
@@ -359,8 +369,8 @@ export function useOnlineRoomSession({
                 playerName: player.name,
                 ownerId: role === "owner" ? player.id : owner?.id ?? "",
                 ownerName: role === "owner" ? player.name : owner?.name ?? "Anfitrião",
-                opponentId: role === "owner" ? null : owner?.id ?? null,
-                opponentName: role === "owner" ? null : owner?.name ?? null,
+                opponentId: role === "owner" ? guest?.id ?? null : owner?.id ?? null,
+                opponentName: role === "owner" ? guest?.name ?? null : owner?.name ?? null,
                 opponentConnected: Boolean(role === "guest" ? owner : guest),
                 ownerReady: false,
                 guestReady: false,

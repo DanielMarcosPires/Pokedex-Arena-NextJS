@@ -292,9 +292,11 @@ export function BattleStageView({
     function handlePointerDown(event: PointerEvent<HTMLCanvasElement>): void {
         const { renderState: currentState, controls: currentControls } =
             latestRef.current;
+        const isSwitchingPhase = currentState.phase === "switching";
+
         if (
             !assetsReady ||
-            currentControls.locked ||
+            (!isSwitchingPhase && currentControls.locked) ||
             (timersRef.current.introTimer ?? 0) > 0
         ) {
             return;
@@ -321,7 +323,7 @@ export function BattleStageView({
         const x = (event.clientX - rect.left - offsetX) / scale;
         const y = (event.clientY - rect.top - offsetY) / scale;
 
-        if (currentState.phase === "switching") {
+        if (isSwitchingPhase) {
             const options = currentState.switchOptions ?? [];
             const canCancel = Boolean(currentState.canCancelSwitch);
             const switchLayout = getBattleCanvasSwitchLayout(

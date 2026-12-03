@@ -53,10 +53,7 @@ export function GameCanvas() {
     const availablePool = useMemo(
         () =>
             pool.filter((pokemon) =>
-                isSpeciesAvailableForGeneration(
-                    battleRuleset.generation,
-                    pokemon.name
-                )
+                isSpeciesAvailableForGeneration(battleRuleset.generation, pokemon.name)
             ),
         [pool, battleRuleset.generation]
     );
@@ -96,29 +93,28 @@ export function GameCanvas() {
         setIsManualSwitchModalOpen,
     });
 
-    const { sceneRef, hud, startingBattle, stopBattleEngine } =
-        useBattleEngineLifecycle({
-            canvasRef,
-            mode,
-            setMode,
-            towerBattle,
-            setTowerBattle,
-            onlineBattleSetup,
-            setOnlineBattleSetup,
-            setOnlineBattleRequest: (val) =>
-                setOnlineBattleRequest(val as typeof onlineBattleRequest),
-            onlineRoomRef,
-            updateOnlineRoom,
-            sendRoomState,
-            setOnlineRoomError,
-            setError,
-            setIsManualSwitchModalOpen,
-            playerTeam,
-            enemyTeam,
-            playerMovesBySlot,
-            enemyMovesBySlot,
-            battleRuleset,
-        });
+    const { sceneRef, hud, startingBattle, stopBattleEngine } = useBattleEngineLifecycle({
+        canvasRef,
+        mode,
+        setMode,
+        towerBattle,
+        setTowerBattle,
+        onlineBattleSetup,
+        setOnlineBattleSetup,
+        setOnlineBattleRequest: (val) =>
+            setOnlineBattleRequest(val as typeof onlineBattleRequest),
+        onlineRoomRef,
+        updateOnlineRoom,
+        sendRoomState,
+        setOnlineRoomError,
+        setError,
+        setIsManualSwitchModalOpen,
+        playerTeam,
+        enemyTeam,
+        playerMovesBySlot,
+        enemyMovesBySlot,
+        battleRuleset,
+    });
 
     useEffect(() => {
         roomSceneRef.current = sceneRef.current;
@@ -132,28 +128,22 @@ export function GameCanvas() {
             try {
                 setLoading(true);
                 setError(null);
-
                 const pokemons = await ObjectPokemon();
                 if (cancelled) return;
-
                 if (!pokemons || pokemons.length < 2) {
                     throw new Error("Não foi possível obter Pokémon suficientes.");
                 }
-
                 setPool(pokemons);
                 setLoading(false);
             } catch (err) {
                 if (!cancelled) {
-                    setError(
-                        err instanceof Error ? err.message : "Erro ao carregar Pokémon."
-                    );
+                    setError(err instanceof Error ? err.message : "Erro ao carregar Pokémon.");
                     setLoading(false);
                 }
             }
         }
 
         void loadPool();
-
         return () => {
             cancelled = true;
             stopBattleEngine();
@@ -166,48 +156,70 @@ export function GameCanvas() {
     );
 
     const activePlayerSlot = useMemo(() => {
-        const primaryIndex = hud.playerActiveIndexes[0] ?? 0;
-        return (
-            hud.playerParty.find(
-                (member) => member.index === primaryIndex || member.isActive
-            ) ?? hud.playerParty[0]
-        );
+        const idx = hud.playerActiveIndexes[0] ?? 0;
+        return hud.playerParty.find((m) => m.index === idx || m.isActive) ?? hud.playerParty[0];
     }, [hud.playerParty, hud.playerActiveIndexes]);
 
     const activeEnemySlot = useMemo(() => {
-        const primaryIndex = hud.enemyActiveIndexes[0] ?? 0;
-        return (
-            hud.enemyParty.find(
-                (member) => member.index === primaryIndex || member.isActive
-            ) ?? hud.enemyParty[0]
-        );
+        const idx = hud.enemyActiveIndexes[0] ?? 0;
+        return hud.enemyParty.find((m) => m.index === idx || m.isActive) ?? hud.enemyParty[0];
     }, [hud.enemyParty, hud.enemyActiveIndexes]);
+
+    const isFinished = hud.phase === "finished";
+    const slotHp = (activePlayerSlot as { currentHp?: number } | undefined)?.currentHp;
+    const isForcedSwitch =
+        !isFinished &&
+        ((typeof hud.playerHp === "number" && hud.playerHp <= 0) ||
+            (typeof slotHp === "number" && slotHp <= 0));
+    const isVoluntarySwitch =
+        !isFinished && !isForcedSwitch && (isManualSwitchModalOpen || hud.phase === "switching");
+    const isSwitching = !onlineBattleSetup && (isForcedSwitch || isVoluntarySwitch);
+
+    function updateTeamSlot(
+        target: "player" | "enemy",
+        updater: (
+            team: SelectablePokemon[],
+            moves: PokemonMoveOption[][]
+        ) => { team: SelectablePokemon[]; moves: PokemonMoveOption[][] }
+    ) {
+        invalidateOnlineRoomReady(target);
+        const setTeam = target === "player" ? setPlayerTeam : setEnemyTeam;
+        const setMoves = target === "player" ? setPlayerMovesBySlot : setEnemyMovesBySlot;
+        setTeam((prevTeam) => {
+            let nextMovesResult: PokemonMoveOption[][] = [];
+            setMoves((prevMoves) => {
+                const res = updater(prevTeam, prevMoves);
+                nextMovesResult = res.moves;
+                return res.moves;
+            });
+            const currentMoves = nextMovesResult.length ? nextMovesResult : [];
+            void currentMoves;
+            return updater(prevTeam, []).team;
+        });
+    }
 
     function handleAddPokemon(
         target: "player" | "enemy",
         pokemon: SelectablePokemon,
         selectedMoves: PokemonMoveOption[] = []
     ) {
-        const currentTeam = target === "player" ? playerTeam : enemyTeam;
-        if (currentTeam.length >= MAX_TEAM_SIZE) return;
+        const team = target === "player" ? playerTeam : enemyTeam;
+        if (team.length >= MAX_TEAM_SIZE) return;
         invalidateOnlineRoomReady(target);
-
-        const teamSetter = target === "player" ? setPlayerTeam : setEnemyTeam;
-        const movesSetter = target === "player" ? setPlayerMovesBySlot : setEnemyMovesBySlot;
-
-        teamSetter((prev) => (prev.length >= MAX_TEAM_SIZE ? prev : [...prev, pokemon]));
-        movesSetter((prev) =>
+        const setTeam = target === "player" ? setPlayerTeam : setEnemyTeam;
+        const setMoves = target === "player" ? setPlayerMovesBySlot : setEnemyMovesBySlot;
+        setTeam((prev) => (prev.length >= MAX_TEAM_SIZE ? prev : [...prev, pokemon]));
+        setMoves((prev) =>
             prev.length >= MAX_TEAM_SIZE ? prev : [...prev, selectedMoves.slice(0, 4)]
         );
     }
 
     function handleRemovePokemon(target: "player" | "enemy", index: number) {
         invalidateOnlineRoomReady(target);
-        const teamSetter = target === "player" ? setPlayerTeam : setEnemyTeam;
-        const movesSetter = target === "player" ? setPlayerMovesBySlot : setEnemyMovesBySlot;
-
-        teamSetter((prev) => prev.filter((_, idx) => idx !== index));
-        movesSetter((prev) => prev.filter((_, idx) => idx !== index));
+        const setTeam = target === "player" ? setPlayerTeam : setEnemyTeam;
+        const setMoves = target === "player" ? setPlayerMovesBySlot : setEnemyMovesBySlot;
+        setTeam((prev) => prev.filter((_, idx) => idx !== index));
+        setMoves((prev) => prev.filter((_, idx) => idx !== index));
     }
 
     function handleUpdateMoves(
@@ -216,8 +228,8 @@ export function GameCanvas() {
         moves: PokemonMoveOption[]
     ) {
         invalidateOnlineRoomReady(target);
-        const movesSetter = target === "player" ? setPlayerMovesBySlot : setEnemyMovesBySlot;
-        movesSetter((prev) => {
+        const setMoves = target === "player" ? setPlayerMovesBySlot : setEnemyMovesBySlot;
+        setMoves((prev) => {
             const next = [...prev];
             next[index] = moves.slice(0, 4);
             return next;
@@ -225,13 +237,11 @@ export function GameCanvas() {
     }
 
     async function handleRandomizeOne(target: "player" | "enemy") {
-        if (availablePool.length === 0) return;
+        if (!availablePool.length) return;
+        const team = target === "player" ? playerTeam : enemyTeam;
+        if (team.length >= MAX_TEAM_SIZE) return;
 
-        const currentTeam = target === "player" ? playerTeam : enemyTeam;
-        if (currentTeam.length >= MAX_TEAM_SIZE) return;
-
-        const randomIndex = Math.floor(Math.random() * availablePool.length);
-        const chosenPoke = availablePool[randomIndex];
+        const chosenPoke = availablePool[Math.floor(Math.random() * availablePool.length)];
         let selectedMoves: Array<{ id: string; name: string }>;
         try {
             selectedMoves = await filterLearnableMovesForGeneration(
@@ -247,28 +257,19 @@ export function GameCanvas() {
             );
             return;
         }
-        if (selectedMoves.length === 0) {
+        if (!selectedMoves.length) {
             setError(`Não há golpes válidos para ${chosenPoke.name} nesta geração.`);
             return;
         }
-
-        invalidateOnlineRoomReady(target);
-        const teamSetter = target === "player" ? setPlayerTeam : setEnemyTeam;
-        const movesSetter = target === "player" ? setPlayerMovesBySlot : setEnemyMovesBySlot;
-
-        teamSetter((prev) => (prev.length >= MAX_TEAM_SIZE ? prev : [...prev, chosenPoke]));
-        movesSetter((prev) =>
-            prev.length >= MAX_TEAM_SIZE ? prev : [...prev, selectedMoves.slice(0, 4)]
-        );
+        handleAddPokemon(target, chosenPoke, selectedMoves);
     }
 
     function handleClearTeam(target: "player" | "enemy") {
         invalidateOnlineRoomReady(target);
-        const teamSetter = target === "player" ? setPlayerTeam : setEnemyTeam;
-        const movesSetter = target === "player" ? setPlayerMovesBySlot : setEnemyMovesBySlot;
-
-        teamSetter([]);
-        movesSetter([]);
+        const setTeam = target === "player" ? setPlayerTeam : setEnemyTeam;
+        const setMoves = target === "player" ? setPlayerMovesBySlot : setEnemyMovesBySlot;
+        setTeam([]);
+        setMoves([]);
     }
 
     function handleBackFromBattle() {
@@ -306,7 +307,6 @@ export function GameCanvas() {
             setMode("tower");
             return;
         }
-
         setMode("setup");
     }
 
@@ -348,7 +348,6 @@ export function GameCanvas() {
                         Voltar à seleção de equipes
                     </button>
                 </div>
-
                 <TowerBoard
                     run={towerRun}
                     onUpdateRun={setTowerRun}
@@ -380,20 +379,17 @@ export function GameCanvas() {
                                     return {
                                         ...current,
                                         generation,
-                                        format:
-                                            generation < 3 ? "singles" : current.format,
+                                        format: generation < 3 ? "singles" : current.format,
                                     };
                                 })
                             }
                             className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
                         >
-                            {Array.from({ length: 9 }, (_, index) => index + 1).map(
-                                (generation) => (
-                                    <option key={generation} value={generation}>
-                                        Geração {generation}
-                                    </option>
-                                )
-                            )}
+                            {Array.from({ length: 9 }, (_, index) => index + 1).map((gen) => (
+                                <option key={gen} value={gen}>
+                                    Geração {gen}
+                                </option>
+                            ))}
                         </select>
                     </label>
                     <label className="flex flex-col gap-1 text-xs font-semibold text-slate-300">
@@ -405,9 +401,7 @@ export function GameCanvas() {
                                 setBattleRuleset((current) => ({
                                     ...current,
                                     format:
-                                        event.target.value === "doubles"
-                                            ? "doubles"
-                                            : "singles",
+                                        event.target.value === "doubles" ? "doubles" : "singles",
                                 }))
                             }
                             className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
@@ -516,12 +510,19 @@ export function GameCanvas() {
     }
 
     if (mode === "onlineBattle" && onlineBattleSetup) {
+        const isGuestRole = onlineRoom?.role === "guest";
         return (
             <OnlineBattleView
+                role={isGuestRole ? "guest" : "host"}
                 battleState={onlineBattleState}
                 request={onlineBattleRequest}
                 ownerParty={onlineBattleSetup.ownerParty}
                 guestParty={onlineBattleSetup.guestParty}
+                ownParty={
+                    isGuestRole
+                        ? onlineBattleSetup.guestParty
+                        : onlineBattleSetup.ownerParty
+                }
                 ruleset={onlineBattleSetup.ruleset}
                 onSubmitChoice={async (choice) => {
                     const room = onlineRoomRef.current;
@@ -538,8 +539,6 @@ export function GameCanvas() {
             />
         );
     }
-
-    const isSwitching = hud.turnPhase === "final" && hud.phase === "switching";
 
     return (
         <div className="w-full space-y-3 px-4 sm:px-6">
@@ -610,11 +609,11 @@ export function GameCanvas() {
             </BattleCenterStage>
 
             <SwitchPokemonModal
-                isOpen={isSwitching || isManualSwitchModalOpen}
+                isOpen={!onlineBattleSetup && isSwitching}
                 members={switchMembers}
-                forced={isSwitching}
+                forced={isForcedSwitch}
                 onClose={() => {
-                    if (!isSwitching) {
+                    if (!isForcedSwitch) {
                         setIsManualSwitchModalOpen(false);
                     }
                 }}

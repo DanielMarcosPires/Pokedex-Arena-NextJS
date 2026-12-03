@@ -31,8 +31,17 @@ const SPREAD_OR_SELF_TARGETS = new Set([
 ]);
 
 function createInitialChoices(request: SimulatorRequest | null): Array<string | null> {
-    const count = request?.active?.length ?? 0;
-    return Array.from({ length: count }, () => null);
+    const activeCount = request?.active?.length ?? 0;
+    const forceSwitch = request?.forceSwitch;
+    const count = Math.max(activeCount, forceSwitch?.length ?? 0);
+    if (count === 0) return [];
+
+    return Array.from({ length: count }, (_, index) => {
+        if (forceSwitch && forceSwitch.length > 0) {
+            return forceSwitch[index] ? null : "pass";
+        }
+        return index < activeCount ? null : "pass";
+    });
 }
 
 export function useOnlineBattleChoices({
@@ -105,7 +114,11 @@ export function useOnlineBattleChoices({
         }
     }, [request]);
 
-    const slotCount = request?.active?.length ?? 0;
+    const slotCount = Math.max(
+        request?.active?.length ?? 0,
+        request?.forceSwitch?.length ?? 0
+    );
+    const isForceSwitch = Boolean(request?.forceSwitch?.some(Boolean));
     const partyRequests = useMemo(() => request?.side?.pokemon ?? [], [request]);
 
     const activePartyIndexByRequest = useMemo(() => {
@@ -259,10 +272,14 @@ export function useOnlineBattleChoices({
         currentSlot >= 0 &&
         !alreadySubmittedCurrentRequest;
 
-    const canChoose = !isFinished && !isExecuting && hasPendingRequestChoice;
-    const switchMenuVisible = canChoose && manualSwitchSlot !== null;
+    const canChoose =
+        !isFinished &&
+        hasPendingRequestChoice &&
+        (!isExecuting || isForceSwitch);
+    const switchMenuVisible =
+        canChoose && (manualSwitchSlot !== null || isForceSwitch);
     const canPassSwitch = false;
-    const canCancelSwitch = manualSwitchSlot !== null;
+    const canCancelSwitch = manualSwitchSlot !== null && !isForceSwitch;
 
     const currentActiveRequestIndex =
         currentSlot >= 0
@@ -295,8 +312,11 @@ export function useOnlineBattleChoices({
     }
 
     function handleSwitch(partyIndex: number) {
+        const canPerformSwitch =
+            canChoose || (isForceSwitch && !isFinished && currentSlot >= 0);
+
         if (
-            !canChoose ||
+            !canPerformSwitch ||
             currentSlot < 0 ||
             usedSwitchIndexes.includes(partyIndex)
         ) {
@@ -326,8 +346,8 @@ export function useOnlineBattleChoices({
         }
 
         const simulatorSlotNumber = targetRequestIndex + 1;
-        setChoice(currentSlot, `switch ${simulatorSlotNumber}`);
         setManualSwitchSlot(null);
+        setChoice(currentSlot, `switch ${simulatorSlotNumber}`);
     }
 
     return {
@@ -336,6 +356,7 @@ export function useOnlineBattleChoices({
         activeMoves,
         activePartyIndex,
         currentPokemonName,
+        isForceSwitch,
         pendingTarget,
         setPendingTarget,
         manualSwitchSlot,

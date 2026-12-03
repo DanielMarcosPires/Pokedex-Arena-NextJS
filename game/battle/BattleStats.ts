@@ -18,6 +18,7 @@ export type BattleStatValues = Partial<
 >;
 
 export interface BattleCombatant {
+    hp: number;
     id?: string | number;
     name: string;
     species?: string;

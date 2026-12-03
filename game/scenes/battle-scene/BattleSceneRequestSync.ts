@@ -134,7 +134,7 @@ export abstract class BattleSceneRequestSync extends BattleSceneTargetSelection 
         ) {
             this.turnPhases.beginFinal();
         } else if (request.active?.length) {
-            this.turnPhases.beginInitial();
+            this.turnPhases.startTurn();
         }
     }
 }
