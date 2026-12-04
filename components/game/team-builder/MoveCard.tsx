@@ -6,11 +6,20 @@ import {
     getCategoryStyle,
     getMoveTheme,
     type PokemonMoveOption,
-} from "./pokemonModalHelpers";
+} from "./typescript/pokemonModalHelpers";
+
+const DEFAULT_MOVE_TYPE = "normal";
+
+function resolveMoveTypeLabel(rawType: string): string {
+    const trimmed = rawType.trim();
+    return trimmed.length > 0 ? trimmed : DEFAULT_MOVE_TYPE;
+}
 
 export function MoveBadges({ move }: { move: PokemonMoveOption }) {
     const cat = getCategoryStyle(move.category);
     const elem = getMoveTheme(move);
+    const moveTypeLabel = resolveMoveTypeLabel(move.type);
+
     return (
         <div className="flex shrink-0 items-center gap-1.5">
             <span
@@ -21,7 +30,7 @@ export function MoveBadges({ move }: { move: PokemonMoveOption }) {
             <span
                 className={`inline-flex items-center rounded-md border px-2 py-0.5 text-sm font-bold uppercase tracking-wide ${elem.badge}`}
             >
-                {move.type || "normal"}
+                {moveTypeLabel}
             </span>
         </div>
     );
@@ -39,14 +48,17 @@ export const MoveCard = React.memo(function MoveCard({
     onToggle: (id: string) => void;
 }) {
     const theme = getMoveTheme(move);
+    const terrainText = move.terrainEffect.trim();
+    const descriptionText = move.description.trim();
+    const checkedRingClass = isChecked ? "ring-1 ring-sky-400/90" : "";
+
     return (
         <button
             type="button"
             disabled={disabled}
             onClick={() => onToggle(move.id)}
             style={{ contentVisibility: "auto", containIntrinsicSize: "0 104px" }}
-            className={`flex min-h-24 flex-col justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${theme.border} ${theme.cardSelectedBg} ${isChecked ? "ring-1 ring-sky-400/90" : ""
-                } disabled:cursor-not-allowed disabled:opacity-45`}
+            className={`flex min-h-24 flex-col justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${theme.border} ${theme.cardSelectedBg} ${checkedRingClass} disabled:cursor-not-allowed disabled:opacity-45`}
         >
             <div className="flex w-full items-center justify-between gap-2">
                 <span className="truncate text-xl font-bold capitalize text-white">
@@ -60,15 +72,19 @@ export const MoveCard = React.memo(function MoveCard({
                     {isChecked ? "Selecionado" : "Escolher"}
                 </span>
             </div>
-            {move.terrainEffect && (
+            {terrainText.length > 0 ? (
                 <span className="inline-block w-fit rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-lg font-semibold text-amber-300">
-                    Terreno: {move.terrainEffect}
+                    Terreno: {terrainText}
                 </span>
+            ) : (
+                <></>
             )}
-            {move.description && (
+            {descriptionText.length > 0 ? (
                 <p className="line-clamp-6 text-lg leading-relaxed text-slate-300/85">
-                    {move.description}
+                    {descriptionText}
                 </p>
+            ) : (
+                <></>
             )}
         </button>
     );

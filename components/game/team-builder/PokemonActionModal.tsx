@@ -2,9 +2,12 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { getMoveTypeTheme } from "@/game/battle/Moves/MoveStyles";
-import { filterLearnableMovesForGeneration } from "@/game/battle/pokemonShowdownSimulator";
+import {
+    filterLearnableMovesForGeneration,
+    toMoveId,
+} from "@/game/battle/pokemonShowdownSimulator";
 import type { SelectablePokemon } from "./PartySlotsPreview";
-import { enrichMovesWithApiDetails } from "./moveDetailsLoader";
+import { enrichMovesWithApiDetails } from "./typescript/moveDetailsLoader";
 import { PokemonStatsChart } from "./PokemonStatsChart";
 import { MoveBadges, MoveCard } from "./MoveCard";
 import {
@@ -17,44 +20,173 @@ import {
     MAX_MOVES,
     type GroupByMode,
     type PokemonMoveOption,
-} from "./pokemonModalHelpers";
+} from "./typescript/pokemonModalHelpers";
+import { PokemonStats } from "@/game/pokemon/Pokemon";
 
-export type { PokemonMoveOption } from "./pokemonModalHelpers";
-export { extractAvailableMoves } from "./pokemonModalHelpers";
+export type { PokemonMoveOption } from "./typescript/pokemonModalHelpers";
+export { extractAvailableMoves } from "./typescript/pokemonModalHelpers";
 
 interface PokemonActionModalProps {
-    pokemon: SelectablePokemon | null;
+    pokemon: SelectablePokemon;
     targetSide: "player" | "enemy";
     isTeamFull: boolean;
-    slotIndex?: number | null;
-    initialMoveIds?: string[];
-    generation?: number;
+    slotIndex: number;
+    initialMoveIds: string[];
+    generation: number;
     onClose: () => void;
     onConfirmAdd: (pokemon: SelectablePokemon, selectedMoves: PokemonMoveOption[]) => void;
-    onConfirmUpdateSlot?: (
+    onConfirmUpdateSlot: (
         targetSide: "player" | "enemy",
         slotIndex: number,
         selectedMoves: PokemonMoveOption[]
     ) => void;
 }
 
-function getPokemonSprite(pokemon: SelectablePokemon): string | undefined {
-    const poke = pokemon as unknown as {
-        getSprites?: () => { front_default?: string } | undefined;
-        sprites?: { front_default?: string };
+const EMPTY_STATS: PokemonStats = {
+    hp: 0,
+    attack: 0,
+    defense: 0,
+    specialAttack: 0,
+    specialDefense: 0,
+    speed: 0,
+};
+
+const EMPTY_POKEMON: SelectablePokemon = {
+    id: 0,
+    name: "",
+    getSprites: () => ({ front_default: "" }),
+    sprites: { front_default: "" },
+    species: "",
+    types: [],
+    spriteUrl: "",
+    stats: EMPTY_STATS,
+    moves: []
+};
+
+const EMPTY_MOVE_SLOT: PokemonMoveOption = {
+    id: "",
+    name: "",
+    type: "normal",
+    category: "status",
+    power: 0,
+    accuracy: 0,
+    priority: 0,
+    description: "",
+    terrainEffect: "",
+    target: "",
+    selfBoost: {
+        stat: "attack",
+        stages: 0,
+    },
+    selfBoosts: [],
+    targetDebuff: {
+        stat: "attack",
+        stages: 0,
+        chance: 0,
+    },
+    targetDebuffs: [],
+    statusEffect: {
+        status: "poison",
+        chance: 0,
+        target: "enemy",
+    },
+    healRatio: 0,
+    drainRatio: 0,
+    recoilRatio: 0,
+    minHits: 0,
+    maxHits: 0,
+    criticalStage: 0,
+};
+
+function normalizeMoveIds(rawInput: unknown): string[] {
+    if (!Array.isArray(rawInput)) {
+        return [];
+    }
+    return rawInput.filter((item): item is string => typeof item === "string");
+}
+
+function normalizePokemon(rawInput: unknown): {
+    pokemon: SelectablePokemon;
+    hasPokemon: boolean;
+} {
+    if (typeof rawInput !== "object" || rawInput === null) {
+        return { pokemon: EMPTY_POKEMON, hasPokemon: false };
+    }
+    const record = rawInput as Record<string, unknown>;
+    const rawName = typeof record.name === "string" ? record.name.trim() : "";
+    if (rawName.length === 0) {
+        return { pokemon: EMPTY_POKEMON, hasPokemon: false };
+    }
+    return {
+        pokemon: rawInput as SelectablePokemon,
+        hasPokemon: true,
     };
-    return poke.getSprites?.()?.front_default ?? poke.sprites?.front_default;
 }
 
-function buildEmptySlots(): Array<string | null> {
-    return Array.from({ length: MAX_MOVES }, () => null);
+function getPokemonSprite(pokemon: SelectablePokemon): string {
+    const raw = pokemon as unknown as Record<string, unknown>;
+    const spritesObj =
+        typeof raw.sprites === "object" && raw.sprites !== null
+            ? (raw.sprites as Record<string, unknown>)
+            : {};
+    const directFront =
+        typeof spritesObj.front_default === "string" ? spritesObj.front_default : "";
+    if (directFront.trim().length > 0) return directFront;
+
+    const getSpritesFn =
+        typeof raw.getSprites === "function" ? raw.getSprites : null;
+    if (!getSpritesFn) return "";
+
+    try {
+        const fnResult = (getSpritesFn as () => unknown)();
+        if (typeof fnResult !== "object" || fnResult === null) return "";
+        const fnFront = (fnResult as Record<string, unknown>).front_default;
+        return typeof fnFront === "string" ? fnFront : "";
+    } catch {
+        return "";
+    }
 }
 
-function fillSlotsFromIds(ids: string[]): Array<string | null> {
+function toCanonicalMoveKey(value: string): string {
+    return toMoveId(value).replace(/\d+$/, "");
+}
+
+function deduplicateMoveOptions(moves: PokemonMoveOption[]): PokemonMoveOption[] {
+    const seen = new Set<string>();
+    const unique: PokemonMoveOption[] = [];
+
+    for (const move of moves) {
+        const baseId = move.id.trim();
+        const key = toCanonicalMoveKey(baseId.length > 0 ? baseId : move.name);
+        if (key.length === 0 || seen.has(key)) continue;
+        seen.add(key);
+        unique.push({
+            ...move,
+            id: baseId.length > 0 ? baseId : key,
+        });
+    }
+
+    return unique;
+}
+
+function buildEmptySlots(): string[] {
+    return Array.from({ length: MAX_MOVES }, () => "");
+}
+
+function fillSlotsFromIds(ids: string[]): string[] {
     const next = buildEmptySlots();
-    ids.slice(0, MAX_MOVES).forEach((id, idx) => {
-        next[idx] = id;
-    });
+    const seen = new Set<string>();
+    let slotIdx = 0;
+
+    for (const rawId of ids) {
+        if (slotIdx >= MAX_MOVES) break;
+        const key = toCanonicalMoveKey(rawId);
+        if (key.length === 0 || seen.has(key)) continue;
+        seen.add(key);
+        next[slotIdx] = rawId;
+        slotIdx += 1;
+    }
+
     return next;
 }
 
@@ -65,7 +197,7 @@ function PokemonSummarySection({
     stats,
 }: {
     pokemon: SelectablePokemon;
-    spriteUrl?: string;
+    spriteUrl: string;
     types: string[];
     stats: ReturnType<typeof extractSummary>["stats"];
 }) {
@@ -75,12 +207,14 @@ function PokemonSummarySection({
             className="mt-4 grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12"
         >
             <div className="flex h-full flex-col items-center justify-center gap-4 rounded-xl border border-slate-800 bg-slate-950/75 p-4 sm:flex-row lg:col-span-5">
-                {spriteUrl && (
+                {spriteUrl.trim().length > 0 ? (
                     <img
                         src={spriteUrl}
                         alt={pokemon.name}
                         className="h-32 w-32 shrink-0 object-contain drop-shadow-[0_8px_16px_rgba(0,0,0,0.6)]"
                     />
+                ) : (
+                    <></>
                 )}
 
                 <div className="min-w-0 flex-1 text-center sm:text-left">
@@ -88,7 +222,7 @@ function PokemonSummarySection({
                         {pokemon.name}
                     </h2>
 
-                    {types.length > 0 && (
+                    {types.length > 0 ? (
                         <ul
                             aria-label="Tipos do Pokémon"
                             className="mt-2.5 flex flex-wrap items-center justify-center gap-2 sm:justify-start"
@@ -106,12 +240,14 @@ function PokemonSummarySection({
                                 );
                             })}
                         </ul>
+                    ) : (
+                        <></>
                     )}
                 </div>
             </div>
 
             <div className="flex h-full flex-col justify-center lg:col-span-7 [&>div]:h-full">
-                <PokemonStatsChart types={types} stats={stats} />
+                <PokemonStatsChart types={types} stats={stats} maxStatScale={0} />
             </div>
         </section>
     );
@@ -121,13 +257,13 @@ function ActiveMoveSlotsGrid({
     slots,
     onRemoveMove,
 }: {
-    slots: Array<PokemonMoveOption | null>;
+    slots: PokemonMoveOption[];
     onRemoveMove: (id: string) => void;
 }) {
     return (
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {slots.map((move, idx) => {
-                if (!move) {
+                if (move.id.trim().length === 0) {
                     return (
                         <div
                             key={`slot-${idx}`}
@@ -175,7 +311,7 @@ function ActiveMoveSetSection({
     onRemoveMove,
 }: {
     chosenCount: number;
-    slots: Array<PokemonMoveOption | null>;
+    slots: PokemonMoveOption[];
     hasMoves: boolean;
     onRandomize: () => void;
     onRemoveMove: (id: string) => void;
@@ -222,12 +358,12 @@ function SlotPickerModal({
     onSelectSlot,
     onClose,
 }: {
-    pendingMove: PokemonMoveOption | null;
-    slots: Array<PokemonMoveOption | null>;
+    pendingMove: PokemonMoveOption;
+    slots: PokemonMoveOption[];
     onSelectSlot: (slotIndex: number) => void;
     onClose: () => void;
 }) {
-    if (!pendingMove) return null;
+    if (pendingMove.id.trim().length === 0) return <></>;
 
     const pendingTheme = getMoveTheme(pendingMove);
 
@@ -285,7 +421,7 @@ function SlotPickerModal({
 
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                         {slots.map((move, idx) => {
-                            if (!move) {
+                            if (move.id.trim().length === 0) {
                                 return (
                                     <button
                                         key={`pick-slot-${idx}`}
@@ -388,7 +524,7 @@ function MoveCatalogSection({
                         aria-label="Pesquisar golpe pelo nome"
                         className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-400 outline-none transition-colors focus:border-sky-400"
                     />
-                    {search && (
+                    {search.trim().length > 0 ? (
                         <button
                             type="button"
                             onClick={() => onSearchChange("")}
@@ -396,11 +532,13 @@ function MoveCatalogSection({
                         >
                             Limpar
                         </button>
+                    ) : (
+                        <></>
                     )}
                 </div>
             </div>
 
-            {!groupedMoves.length ? (
+            {groupedMoves.length === 0 ? (
                 <p className="rounded-lg border border-slate-800 bg-slate-950/50 p-3.5 text-sm text-slate-400">
                     Nenhum golpe encontrado para &ldquo;{search}&rdquo;.
                 </p>
@@ -413,7 +551,8 @@ function MoveCatalogSection({
                                     {group.title}
                                 </h4>
                                 <span className="text-xs text-slate-400">
-                                    {group.items.length} {group.items.length === 1 ? "golpe" : "golpes"}
+                                    {group.items.length}{" "}
+                                    {group.items.length === 1 ? "golpe" : "golpes"}
                                 </span>
                             </div>
 
@@ -451,64 +590,86 @@ export function PokemonActionModal({
     onConfirmUpdateSlot,
 }: PokemonActionModalProps) {
     const [movesList, setMovesList] = useState<PokemonMoveOption[]>([]);
-    const [slotIds, setSlotIds] = useState<Array<string | null>>(buildEmptySlots);
+    const [slotIds, setSlotIds] = useState<string[]>(buildEmptySlots);
     const [search, setSearch] = useState("");
     const [groupBy, setGroupBy] = useState<GroupByMode>("elementType");
-    const [pendingMove, setPendingMove] = useState<PokemonMoveOption | null>(null);
-    const [movesError, setMovesError] = useState<string | null>(null);
+    const [pendingMove, setPendingMove] = useState<PokemonMoveOption>(EMPTY_MOVE_SLOT);
+    const [movesError, setMovesError] = useState("");
     const [movesLoading, setMovesLoading] = useState(false);
 
-    const summary = useMemo(
-        () => (pokemon ? extractSummary(pokemon) : { types: [], stats: [] }),
+    const safeInitialMoveIds = useMemo(
+        () => normalizeMoveIds(initialMoveIds),
+        [initialMoveIds]
+    );
+
+    const { pokemon: safePokemon, hasPokemon } = useMemo(
+        () => normalizePokemon(pokemon),
         [pokemon]
     );
 
+    const summary = useMemo(
+        () => (hasPokemon ? extractSummary(safePokemon) : { types: [], stats: [] }),
+        [safePokemon, hasPokemon]
+    );
+
     useEffect(() => {
-        if (!pokemon) {
+        if (!hasPokemon) {
             setMovesList([]);
             setSlotIds(buildEmptySlots());
             setSearch("");
-            setPendingMove(null);
-            setMovesError(null);
+            setPendingMove(EMPTY_MOVE_SLOT);
+            setMovesError("");
             setMovesLoading(false);
             return;
         }
 
         let cancelled = false;
-        const base = extractAvailableMoves(pokemon);
+        const base = extractAvailableMoves(safePokemon);
         setSearch("");
-        setPendingMove(null);
+        setPendingMove(EMPTY_MOVE_SLOT);
         setMovesList([]);
-        setMovesError(null);
+        setMovesError("");
         setMovesLoading(true);
 
         void (async () => {
             try {
-                const availableMoves = await filterLearnableMovesForGeneration(
+                const learnable = await filterLearnableMovesForGeneration(
                     generation,
-                    pokemon.name,
+                    safePokemon.name,
                     base
                 );
                 if (cancelled) return;
 
+                const availableMoves = deduplicateMoveOptions(learnable as PokemonMoveOption[]);
                 setMovesLoading(false);
                 const seedIds =
-                    initialMoveIds && initialMoveIds.length > 0
-                        ? initialMoveIds.slice(0, MAX_MOVES)
+                    safeInitialMoveIds.length > 0
+                        ? safeInitialMoveIds.slice(0, MAX_MOVES)
                         : availableMoves.slice(0, MAX_MOVES).map((move) => move.id);
                 setMovesList(availableMoves);
                 setSlotIds(fillSlotsFromIds(seedIds));
 
                 const enriched = await enrichMovesWithApiDetails(availableMoves);
                 if (cancelled || !Array.isArray(enriched)) return;
-                setMovesList(enriched);
-                const validIds = new Set(enriched.map((move) => move.id));
-                setSlotIds((previous) =>
-                    previous.map((id) => (id && validIds.has(id) ? id : null))
-                );
+                const uniqueEnriched = deduplicateMoveOptions(enriched);
+                setMovesList(uniqueEnriched);
+                const validIds = new Set(uniqueEnriched.map((move) => move.id));
+                setSlotIds((previous) => {
+                    const seen = new Set<string>();
+                    return previous.map((id) => {
+                        if (id.trim().length === 0 || !validIds.has(id)) return "";
+                        const key = toCanonicalMoveKey(id);
+                        if (key.length === 0 || seen.has(key)) return "";
+                        seen.add(key);
+                        return id;
+                    });
+                });
             } catch (error) {
                 if (cancelled) return;
-                console.error("Não foi possível carregar golpes legais para a geração.", error);
+                console.error(
+                    "Não foi possível carregar golpes legais para a geração.",
+                    error
+                );
                 setMovesLoading(false);
                 setMovesError("Não foi possível carregar os golpes desta geração.");
             }
@@ -517,50 +678,91 @@ export function PokemonActionModal({
         return () => {
             cancelled = true;
         };
-    }, [pokemon, initialMoveIds, generation]);
+    }, [safePokemon, hasPokemon, safeInitialMoveIds, generation]);
 
     const movesById = useMemo(() => {
         const map = new Map<string, PokemonMoveOption>();
-        movesList.forEach((m) => map.set(m.id, m));
+        movesList.forEach((m) => {
+            map.set(m.id, m);
+            const key = toCanonicalMoveKey(m.id.trim().length > 0 ? m.id : m.name);
+            if (key.length > 0 && !map.has(key)) {
+                map.set(key, m);
+            }
+        });
         return map;
     }, [movesList]);
 
     const grouped = useMemo(() => {
         const q = search.trim().toLowerCase();
-        const filtered = q
-            ? movesList.filter(
-                  (m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)
-              )
-            : movesList;
+        const filtered =
+            q.length > 0
+                ? movesList.filter(
+                      (m) =>
+                          m.name.toLowerCase().includes(q) ||
+                          m.id.toLowerCase().includes(q)
+                  )
+                : movesList;
         return buildGroups(filtered, groupBy);
     }, [movesList, search, groupBy]);
 
     const selectedSet = useMemo(() => {
         const set = new Set<string>();
         slotIds.forEach((id) => {
-            if (id) set.add(id);
+            if (id.trim().length === 0) return;
+            set.add(id);
+            const key = toCanonicalMoveKey(id);
+            if (key.length > 0) set.add(key);
         });
         return set;
     }, [slotIds]);
 
     const slots = useMemo(
-        () => slotIds.map((id) => (id ? movesById.get(id) ?? null : null)),
+        () =>
+            slotIds.map((id) => {
+                if (id.trim().length === 0) return EMPTY_MOVE_SLOT;
+                const byId = movesById.get(id);
+                if (byId) return byId;
+                const byKey = movesById.get(toCanonicalMoveKey(id));
+                return byKey ? byKey : EMPTY_MOVE_SLOT;
+            }),
         [slotIds, movesById]
     );
 
-    const chosenMoves = useMemo(
-        () => slots.filter((m): m is PokemonMoveOption => m !== null),
-        [slots]
-    );
+    const chosenMoves = useMemo(() => {
+        const seen = new Set<string>();
+        const unique: PokemonMoveOption[] = [];
+        for (const move of slots) {
+            if (move.id.trim().length === 0) continue;
+            const key = toCanonicalMoveKey(move.id.trim().length > 0 ? move.id : move.name);
+            if (key.length === 0 || seen.has(key)) continue;
+            seen.add(key);
+            unique.push(move);
+        }
+        return unique;
+    }, [slots]);
 
     const handleMoveCardClick = useCallback(
         (id: string) => {
-            if (selectedSet.has(id)) {
-                setSlotIds((prev) => prev.map((slotId) => (slotId === id ? null : slotId)));
+            const targetKey = toCanonicalMoveKey(id);
+            const isAlreadySelected =
+                selectedSet.has(id) || (targetKey.length > 0 && selectedSet.has(targetKey));
+            if (isAlreadySelected) {
+                setSlotIds((prev) =>
+                    prev.map((slotId) => {
+                        if (slotId.trim().length === 0) return "";
+                        if (slotId === id) return "";
+                        if (targetKey.length > 0 && toCanonicalMoveKey(slotId) === targetKey) {
+                            return "";
+                        }
+                        return slotId;
+                    })
+                );
                 return;
             }
-            const found = movesById.get(id);
-            if (found) {
+            const byId = movesById.get(id);
+            const byKey = targetKey.length > 0 ? movesById.get(targetKey) : undefined;
+            const found = byId ? byId : byKey ? byKey : EMPTY_MOVE_SLOT;
+            if (found.id.trim().length > 0) {
                 setPendingMove(found);
             }
         },
@@ -568,45 +770,74 @@ export function PokemonActionModal({
     );
 
     const handleRemoveMove = useCallback((id: string) => {
-        setSlotIds((prev) => prev.map((slotId) => (slotId === id ? null : slotId)));
+        const targetKey = toCanonicalMoveKey(id);
+        setSlotIds((prev) =>
+            prev.map((slotId) => {
+                if (slotId.trim().length === 0) return "";
+                if (slotId === id) return "";
+                if (targetKey.length > 0 && toCanonicalMoveKey(slotId) === targetKey) {
+                    return "";
+                }
+                return slotId;
+            })
+        );
     }, []);
 
     const handleAssignToSlot = useCallback(
         (targetSlotIdx: number) => {
-            if (!pendingMove) return;
+            if (pendingMove.id.trim().length === 0) return;
+            const pendingKey = toCanonicalMoveKey(
+                pendingMove.id.trim().length > 0 ? pendingMove.id : pendingMove.name
+            );
             setSlotIds((prev) => {
-                const next = prev.map((slotId) =>
-                    slotId === pendingMove.id ? null : slotId
-                );
+                const next = prev.map((slotId) => {
+                    if (slotId.trim().length === 0) return "";
+                    if (slotId === pendingMove.id) return "";
+                    if (
+                        pendingKey.length > 0 &&
+                        toCanonicalMoveKey(slotId) === pendingKey
+                    ) {
+                        return "";
+                    }
+                    return slotId;
+                });
                 next[targetSlotIdx] = pendingMove.id;
                 return next;
             });
-            setPendingMove(null);
+            setPendingMove(EMPTY_MOVE_SLOT);
         },
         [pendingMove]
     );
 
-    if (!pokemon) return null;
+    if (!hasPokemon) return <></>;
 
-    const spriteUrl = getPokemonSprite(pokemon);
-    const isEditingSlot =
-        typeof slotIndex === "number" && slotIndex >= 0 && Boolean(onConfirmUpdateSlot);
+    const spriteUrl = getPokemonSprite(safePokemon);
+    const isEditingSlot = slotIndex >= 0;
 
     function handlePrimary() {
         if (isEditingSlot) {
-            onConfirmUpdateSlot!(targetSide, slotIndex!, chosenMoves);
+            onConfirmUpdateSlot(targetSide, slotIndex, chosenMoves);
             onClose();
             return;
         }
         if (isTeamFull) return;
-        onConfirmAdd(pokemon!, chosenMoves);
+        onConfirmAdd(safePokemon, chosenMoves);
         onClose();
     }
 
     function handleRandomize() {
-        if (!movesList.length) return setSlotIds(buildEmptySlots());
-        const shuffled = [...movesList].sort(() => Math.random() - 0.5);
-        setSlotIds(fillSlotsFromIds(shuffled.slice(0, MAX_MOVES).map((m) => m.id)));
+        if (movesList.length === 0) {
+            setSlotIds(buildEmptySlots());
+            return;
+        }
+        const pool = deduplicateMoveOptions(movesList);
+        for (let i = pool.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const temp = pool[i];
+            pool[i] = pool[j];
+            pool[j] = temp;
+        }
+        setSlotIds(fillSlotsFromIds(pool.slice(0, MAX_MOVES).map((m) => m.id)));
     }
 
     return (
@@ -617,7 +848,7 @@ export function PokemonActionModal({
             <div
                 role="dialog"
                 aria-modal="true"
-                aria-label={`Opções de ${pokemon.name}`}
+                aria-label={`Opções de ${safePokemon.name}`}
                 className="relative max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900 p-5 text-sm text-slate-100 shadow-2xl"
             >
                 <header className="flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
@@ -654,15 +885,15 @@ export function PokemonActionModal({
                         {movesLoading
                             ? "Carregando golpes..."
                             : isEditingSlot
-                            ? `Salvar Golpes (Slot ${slotIndex! + 1})`
-                            : isTeamFull
+                              ? `Salvar Golpes (Slot ${slotIndex + 1})`
+                              : isTeamFull
                                 ? "Time Completo (6/6)"
                                 : "Adicionar ao Time"}
                     </button>
                 </div>
 
                 <PokemonSummarySection
-                    pokemon={pokemon}
+                    pokemon={safePokemon}
                     spriteUrl={spriteUrl}
                     types={summary.types}
                     stats={summary.stats}
@@ -676,10 +907,12 @@ export function PokemonActionModal({
                     onRemoveMove={handleRemoveMove}
                 />
 
-                {movesError && (
+                {movesError.trim().length > 0 ? (
                     <p role="alert" className="mt-3 text-sm text-rose-300">
                         {movesError}
                     </p>
+                ) : (
+                    <></>
                 )}
 
                 <MoveCatalogSection
@@ -697,7 +930,7 @@ export function PokemonActionModal({
                     pendingMove={pendingMove}
                     slots={slots}
                     onSelectSlot={handleAssignToSlot}
-                    onClose={() => setPendingMove(null)}
+                    onClose={() => setPendingMove(EMPTY_MOVE_SLOT)}
                 />
             </div>
         </div>
