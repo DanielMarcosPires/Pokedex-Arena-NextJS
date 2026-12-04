@@ -1,4 +1,4 @@
-import React from "react";
+
 import { PokemonMoveSummary } from "@/game/pokemon/Pokemon";
 
 export interface MoveDetails {
@@ -90,12 +90,12 @@ export function getMoveGradient(
 }
 
 export function extractMoveDescription(data: {
-  effect_chance?: number | null;
-  effect_entries?: Array<{
+  effect_chance: number | null;
+  effect_entries: Array<{
     short_effect: string;
     language: { name: string };
   }>;
-  flavor_text_entries?: Array<{
+  flavor_text_entries: Array<{
     flavor_text: string;
     language: { name: string };
   }>;

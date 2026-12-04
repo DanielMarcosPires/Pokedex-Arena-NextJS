@@ -22,26 +22,29 @@ export type BattleFormat = "singles" | "doubles";
 export interface BattleRuleset {
     generation: number;
     format: BattleFormat;
-    level?: number;
+    level: number;
 }
 
 export interface SimulatorRequest {
-    active?: Array<{
-        moves?: Array<{
+    phase: string;
+    prompt: string;
+    availableActions: any;
+    active: Array<{
+        moves: Array<{
             move: string;
             id: string;
             pp: number;
             maxpp: number;
             target: string;
-            disabled?: boolean;
+            disabled: boolean;
         }>;
-        canTerastallize?: string;
+        canTerastallize: string;
     }>;
-    forceSwitch?: boolean[];
-    teamPreview?: boolean;
-    rqid?: number;
-    side?: {
-        pokemon?: Array<{
+    forceSwitch: boolean[];
+    teamPreview: boolean;
+    rqid: number;
+    side: {
+        pokemon: Array<{
             ident: string;
             details: string;
             condition: string;
@@ -52,7 +55,7 @@ export interface SimulatorRequest {
 
 export interface PokemonShowdownSimulatorCallbacks {
     onRequest: (request: SimulatorRequest) => void;
-    onOpponentRequest?: (request: SimulatorRequest) => void;
+    onOpponentRequest: (request: SimulatorRequest) => void;
     onProtocol: (chunk: string) => void;
     onError: (error: Error) => void;
 }
@@ -66,9 +69,13 @@ function readRequest(chunk: string): SimulatorRequest | undefined {
     const payload = requestLine.slice("|request|".length);
     if (!payload || payload === "null") return undefined;
 
-    const request: unknown = JSON.parse(payload);
-    if (!request || typeof request !== "object") return undefined;
-    return request as SimulatorRequest;
+    try {
+        const request: unknown = JSON.parse(payload);
+        if (!request || typeof request !== "object") return undefined;
+        return request as SimulatorRequest;
+    } catch {
+        return undefined;
+    }
 }
 
 function readProtocolError(chunk: string): Error | undefined {
@@ -90,8 +97,8 @@ export class PokemonShowdownSimulator {
         playerParty: BattleCombatant[],
         enemyParty: BattleCombatant[],
         callbacks: PokemonShowdownSimulatorCallbacks,
-        names?: { player?: string; enemy?: string },
-        options?: { opponentControl?: "ai" | "remote" }
+        names: { player?: string; enemy?: string },
+        options: { opponentControl?: "ai" | "remote" }
     ): Promise<void> {
         this.stop();
 
@@ -145,9 +152,9 @@ export class PokemonShowdownSimulator {
     }
 
     stop(): void {
+        const stream = this.battleStream;
         this.callbacks = undefined;
         this.playerStreams = undefined;
-        const stream = this.battleStream;
         this.battleStream = undefined;
         stream?.destroy();
     }

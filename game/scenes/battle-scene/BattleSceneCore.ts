@@ -1,13 +1,216 @@
 import type { Engine } from "@/game/engine/core/Engine";
 import { AssetLoader } from "@/game/engine/graphics/AssetLoader";
-import { PokemonShowdownSimulator, type BattleRuleset, type SimulatorRequest } from "../../battle/pokemonShowdownSimulator";
-import { cloneParty, createInitialStatStages, type BattleCombatant } from "../../battle/BattleStats";
+import {
+    PokemonShowdownSimulator,
+    type BattleRuleset,
+    type SimulatorRequest,
+} from "../../battle/pokemonShowdownSimulator";
+import {
+    cloneParty,
+    createInitialStatStages,
+    type BattleCombatant,
+} from "../../battle/BattleStats";
 import { toPartySummary } from "../battleParty";
 import { BattleMusicController } from "../../battle/BattleMusic";
 import { BattleTurnPhases } from "../../battle/TurnPhases";
 import type { BattleMove } from "../../battle/BattleRules";
-import type { BattleSide, BattleTargetOption, RenderedMoveEffect } from "../../battle/BattleRenderer";
-import { INTRO_VIGNETTE_DURATION, type BattlePhase, type DeferredBattleRequest, type QueuedMoveAnimation } from "./types";
+import type {
+    BattleSide,
+    BattleTargetOption,
+    RenderedMoveEffect,
+} from "../../battle/BattleRenderer";
+import {
+    INTRO_VIGNETTE_DURATION,
+    type BattlePhase,
+    type DeferredBattleRequest,
+    type QueuedMoveAnimation,
+} from "./types";
+
+export interface PendingPlayerSwitch {
+    slot: number;
+    partyIndex: number;
+}
+
+export interface BattleStateEventPayload {
+    phase: BattlePhase;
+    turnPhase: BattleTurnPhases["phase"];
+    moves: BattleMove[];
+    selectedMoveIndex: number;
+    canvasControlsVisible: boolean;
+    playerHp: number;
+    playerMaxHp: number;
+    playerStatStages: ReturnType<typeof createInitialStatStages>;
+    playerSecondHp: number;
+    playerSecondMaxHp: number;
+    enemyHp: number;
+    enemyTypes: BattleCombatant["types"];
+    enemyMaxHp: number;
+    enemySecondHp: number;
+    enemySecondMaxHp: number;
+    playerParty: ReturnType<typeof toPartySummary>;
+    enemyParty: ReturnType<typeof toPartySummary>;
+    playerActiveIndexes: number[];
+    enemyActiveIndexes: number[];
+    shake: Record<BattleSide, [number, number]>;
+    attackTimer: Record<BattleSide, [number, number]>;
+    introTimer: number;
+    victoryElapsed: number;
+    winnerSide: "player" | "enemy" | "none";
+    message: string;
+}
+
+const DEFAULT_BATTLE_RULESET: BattleRuleset = {
+    generation: 9,
+    format: "singles",
+    level: 50,
+};
+
+const EMPTY_STAT_STAGES = createInitialStatStages();
+
+const EMPTY_COMBATANT: BattleCombatant = {
+    hp: 0,
+    id: "",
+    name: "",
+    species: "",
+    level: 0,
+    ability: "",
+    item: "",
+    nature: "",
+    evs: { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 },
+    ivs: { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 },
+    types: [],
+    spriteUrl: "",
+    maxHp: 0,
+    currentHp: 0,
+    attack: 0,
+    defense: 0,
+    specialAttack: 0,
+    specialDefense: 0,
+    speed: 0,
+    moves: [],
+    status: "none",
+    sleepTurns: 0,
+    toxicTurns: 0,
+    baseStats: {
+        attack: 0,
+        defense: 0,
+        specialAttack: 0,
+        specialDefense: 0,
+        speed: 0,
+    },
+    statStages: EMPTY_STAT_STAGES,
+} as BattleCombatant;
+
+const EMPTY_MOVE_EFFECT: RenderedMoveEffect = {
+    moveName: "",
+    moveType: "normal",
+    moveCategory: "physical",
+    boostStat: "attack",
+    from: { x: 0, y: 0 },
+    to: { x: 0, y: 0 },
+    elapsed: 0,
+    duration: 0,
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readFiniteNumber(value: unknown, fallback: number): number {
+    return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function readNonEmptyString(value: unknown, fallback: string): string {
+    if (typeof value !== "string") {
+        return fallback;
+    }
+    const clean = value.trim();
+    return clean.length > 0 ? clean : fallback;
+}
+
+function createEmptyCombatant(): BattleCombatant {
+    return {
+        hp: EMPTY_COMBATANT.hp,
+        id: EMPTY_COMBATANT.id,
+        name: EMPTY_COMBATANT.name,
+        species: EMPTY_COMBATANT.species,
+        level: EMPTY_COMBATANT.level,
+        ability: EMPTY_COMBATANT.ability,
+        item: EMPTY_COMBATANT.item,
+        nature: EMPTY_COMBATANT.nature,
+        evs: {
+            hp: 0,
+            atk: 0,
+            def: 0,
+            spa: 0,
+            spd: 0,
+            spe: 0,
+        },
+        ivs: {
+            hp: 0,
+            atk: 0,
+            def: 0,
+            spa: 0,
+            spd: 0,
+            spe: 0,
+        },
+        types: [],
+        spriteUrl: EMPTY_COMBATANT.spriteUrl,
+        maxHp: EMPTY_COMBATANT.maxHp,
+        currentHp: EMPTY_COMBATANT.currentHp,
+        attack: EMPTY_COMBATANT.attack,
+        defense: EMPTY_COMBATANT.defense,
+        specialAttack: EMPTY_COMBATANT.specialAttack,
+        specialDefense: EMPTY_COMBATANT.specialDefense,
+        speed: EMPTY_COMBATANT.speed,
+        moves: [],
+        status: EMPTY_COMBATANT.status,
+        sleepTurns: EMPTY_COMBATANT.sleepTurns,
+        toxicTurns: EMPTY_COMBATANT.toxicTurns,
+        baseStats: {
+            attack: 0,
+            defense: 0,
+            specialAttack: 0,
+            specialDefense: 0,
+            speed: 0,
+        },
+        statStages: createInitialStatStages(),
+    } as BattleCombatant;
+}
+
+function createEmptyMoveEffect(): RenderedMoveEffect {
+    return {
+        moveName: EMPTY_MOVE_EFFECT.moveName,
+        moveType: EMPTY_MOVE_EFFECT.moveType,
+        moveCategory: EMPTY_MOVE_EFFECT.moveCategory,
+        boostStat: EMPTY_MOVE_EFFECT.boostStat,
+        from: { x: 0, y: 0 },
+        to: { x: 0, y: 0 },
+        elapsed: 0,
+        duration: 0,
+    };
+}
+
+function resolveCombatantFromParty(
+    party: readonly BattleCombatant[],
+    index: number
+): BattleCombatant {
+    if (!Array.isArray(party) || party.length === 0) {
+        return createEmptyCombatant();
+    }
+    const safeIndex = readFiniteNumber(index, -1);
+    if (safeIndex >= 0 && safeIndex < party.length) {
+        const candidate = party[safeIndex];
+        if (isRecord(candidate)) {
+            return candidate as unknown as BattleCombatant;
+        }
+    }
+    return createEmptyCombatant();
+}
+
+function hasPendingChoiceValue(choice: unknown): choice is string {
+    return typeof choice === "string" && choice.trim().length > 0;
+}
 
 export abstract class BattleSceneCore {
     protected engine: Engine;
@@ -15,7 +218,8 @@ export abstract class BattleSceneCore {
     protected assets = new AssetLoader();
     protected simulator = new PokemonShowdownSimulator();
     protected turnPhases = new BattleTurnPhases();
-    protected simulatorRequest: SimulatorRequest | null = null;
+    protected simulatorRequest: SimulatorRequest = {} as SimulatorRequest;
+    protected hasSimulatorRequest = false;
     protected readonly ruleset: BattleRuleset;
     protected readonly initialPlayerParty: BattleCombatant[];
     protected readonly initialEnemyParty: BattleCombatant[];
@@ -25,11 +229,11 @@ export abstract class BattleSceneCore {
     protected playerParty: BattleCombatant[] = [];
     protected enemyParty: BattleCombatant[] = [];
     protected activePlayerIndex = 0;
-    protected activePlayerSecondIndex: number | null = null;
+    protected activePlayerSecondIndex = -1;
     protected activeEnemyIndex = 0;
-    protected activeEnemySecondIndex: number | null = null;
+    protected activeEnemySecondIndex = -1;
     protected currentRequestSlot = 0;
-    protected pendingChoices: Array<string | null> = [];
+    protected pendingChoices: string[] = [];
     protected forceSwitchSlots: boolean[] = [];
     protected switchOnlyRequest = false;
     protected targetOptions: BattleTargetOption[] = [];
@@ -42,41 +246,73 @@ export abstract class BattleSceneCore {
         player: [0, 0],
         enemy: [0, 0],
     };
-    protected activeMoveEffect: RenderedMoveEffect | null = null;
-    protected activeMoveAnimation: QueuedMoveAnimation | null = null;
+    protected activeMoveEffect: RenderedMoveEffect = createEmptyMoveEffect();
+    protected activeMoveAnimation: QueuedMoveAnimation = {} as QueuedMoveAnimation;
+    protected hasActiveMoveAnimation = false;
     protected moveAnimationQueue: QueuedMoveAnimation[] = [];
-    protected currentProtocolMove: QueuedMoveAnimation | null = null;
-    protected deferredBattleRequest: DeferredBattleRequest | null = null;
-    protected deferredRequestSync: (() => void) | null = null;
+    protected currentProtocolMove: QueuedMoveAnimation = {} as QueuedMoveAnimation;
+    protected hasCurrentProtocolMove = false;
+    protected deferredBattleRequest: DeferredBattleRequest = {} as DeferredBattleRequest;
+    protected hasDeferredBattleRequest = false;
+    protected deferredRequestSync: () => void = () => {};
+    protected hasDeferredRequestSync = false;
     protected phase: BattlePhase = "choosing";
     protected selectedMoveIndex = 0;
     protected statusMessage = "Escolhe um golpe!";
     protected introTimer = 0;
     protected victoryElapsed = 0;
-    protected winnerSide: "player" | "enemy" | null = null;
+    protected winnerSide: "player" | "enemy" | "none" = "none";
     protected canvasPointerTarget: HTMLCanvasElement | null = null;
+    protected hasCanvasPointerTarget = false;
 
     constructor(
         engine: Engine,
         playerParty: BattleCombatant | BattleCombatant[],
         enemyParty: BattleCombatant | BattleCombatant[],
-        options?: {
-            playerName?: string;
-            enemyName?: string;
-            ruleset?: BattleRuleset;
-            remoteOpponent?: boolean;
+        options: {
+            playerName: string;
+            enemyName: string;
+            ruleset: BattleRuleset;
+            remoteOpponent: boolean;
         }
     ) {
         this.engine = engine;
-        this.initialPlayerParty = cloneParty(Array.isArray(playerParty) ? playerParty : [playerParty]);
-        this.initialEnemyParty = cloneParty(Array.isArray(enemyParty) ? enemyParty : [enemyParty]);
-        this.playerLabel = options?.playerName?.trim() || "Jogador";
-        this.enemyLabel = options?.enemyName?.trim() || "Oponente";
-        this.remoteOpponent = options?.remoteOpponent ?? false;
-        this.ruleset = options?.ruleset ?? {
-            generation: 9,
-            format: "singles",
-            level: 50,
+        const normalizedPlayerParty = Array.isArray(playerParty)
+            ? playerParty
+            : [playerParty];
+        const normalizedEnemyParty = Array.isArray(enemyParty)
+            ? enemyParty
+            : [enemyParty];
+        this.initialPlayerParty = cloneParty(normalizedPlayerParty);
+        this.initialEnemyParty = cloneParty(normalizedEnemyParty);
+
+        this.playerLabel = readNonEmptyString(options.playerName, "Jogador");
+        this.enemyLabel = readNonEmptyString(options.enemyName, "Oponente");
+        this.remoteOpponent = Boolean(options.remoteOpponent);
+
+        const rawFormat =
+            isRecord(options.ruleset) && typeof options.ruleset.format === "string"
+                ? options.ruleset.format
+                : DEFAULT_BATTLE_RULESET.format;
+        const rawGen =
+            isRecord(options.ruleset)
+                ? readFiniteNumber(
+                      options.ruleset.generation,
+                      DEFAULT_BATTLE_RULESET.generation
+                  )
+                : DEFAULT_BATTLE_RULESET.generation;
+        const rawLevel =
+            isRecord(options.ruleset)
+                ? readFiniteNumber(
+                      options.ruleset.level,
+                      DEFAULT_BATTLE_RULESET.level
+                  )
+                : DEFAULT_BATTLE_RULESET.level;
+
+        this.ruleset = {
+            generation: rawGen,
+            format: rawFormat === "doubles" ? "doubles" : "singles",
+            level: rawLevel,
         };
     }
 
@@ -85,71 +321,176 @@ export abstract class BattleSceneCore {
     }
 
     protected get player(): BattleCombatant {
-        return this.playerParty[this.activePlayerIndex] ?? this.playerParty[0];
+        const primary = resolveCombatantFromParty(
+            this.playerParty,
+            this.activePlayerIndex
+        );
+        if (readNonEmptyString(primary.name, "").length > 0) {
+            return primary;
+        }
+        return resolveCombatantFromParty(this.playerParty, 0);
     }
 
     protected get enemy(): BattleCombatant {
-        return this.enemyParty[this.activeEnemyIndex] ?? this.enemyParty[0];
+        const primary = resolveCombatantFromParty(
+            this.enemyParty,
+            this.activeEnemyIndex
+        );
+        if (readNonEmptyString(primary.name, "").length > 0) {
+            return primary;
+        }
+        return resolveCombatantFromParty(this.enemyParty, 0);
     }
 
-    protected get playerSecond(): BattleCombatant | undefined {
-        return this.activePlayerSecondIndex === null
-            ? undefined
-            : this.playerParty[this.activePlayerSecondIndex];
+    protected get playerSecond(): BattleCombatant {
+        if (!this.isDoublesFormat || this.activePlayerSecondIndex < 0) {
+            return createEmptyCombatant();
+        }
+        return resolveCombatantFromParty(
+            this.playerParty,
+            this.activePlayerSecondIndex
+        );
     }
 
-    protected get enemySecond(): BattleCombatant | undefined {
-        return this.activeEnemySecondIndex === null
-            ? undefined
-            : this.enemyParty[this.activeEnemySecondIndex];
+    protected get enemySecond(): BattleCombatant {
+        if (!this.isDoublesFormat || this.activeEnemySecondIndex < 0) {
+            return createEmptyCombatant();
+        }
+        return resolveCombatantFromParty(
+            this.enemyParty,
+            this.activeEnemySecondIndex
+        );
     }
 
     protected get choosingPokemon(): BattleCombatant {
         if (this.currentRequestSlot === 1) {
-            if (this.activePlayerSecondIndex !== null) {
-                return this.playerParty[this.activePlayerSecondIndex] ?? this.player;
+            if (
+                this.isDoublesFormat &&
+                this.activePlayerSecondIndex >= 0 &&
+                this.activePlayerSecondIndex < this.playerParty.length
+            ) {
+                return resolveCombatantFromParty(
+                    this.playerParty,
+                    this.activePlayerSecondIndex
+                );
             }
-            const firstFaintedAliveFallback = this.playerParty.find(
-                (p, idx) => idx !== this.activePlayerIndex && p.currentHp > 0
-            );
-            if (firstFaintedAliveFallback) return firstFaintedAliveFallback;
+            for (let idx = 0; idx < this.playerParty.length; idx += 1) {
+                if (idx !== this.activePlayerIndex) {
+                    const candidate = resolveCombatantFromParty(
+                        this.playerParty,
+                        idx
+                    );
+                    if (readFiniteNumber(candidate.currentHp, 0) > 0) {
+                        return candidate;
+                    }
+                }
+            }
         }
-        return this.playerParty[this.activePlayerIndex] ?? this.player;
+        return this.player;
     }
 
     protected get activePlayerIndexes(): number[] {
-        return this.activePlayerSecondIndex === null
-            ? [this.activePlayerIndex]
-            : [this.activePlayerIndex, this.activePlayerSecondIndex];
+        const safePrimary =
+            this.activePlayerIndex >= 0 ? this.activePlayerIndex : 0;
+        if (
+            this.isDoublesFormat &&
+            this.activePlayerSecondIndex >= 0 &&
+            this.activePlayerSecondIndex !== safePrimary
+        ) {
+            return [safePrimary, this.activePlayerSecondIndex];
+        }
+        return [safePrimary];
     }
 
     protected get activeEnemyIndexes(): number[] {
-        return this.activeEnemySecondIndex === null
-            ? [this.activeEnemyIndex]
-            : [this.activeEnemyIndex, this.activeEnemySecondIndex];
+        const safePrimary =
+            this.activeEnemyIndex >= 0 ? this.activeEnemyIndex : 0;
+        if (
+            this.isDoublesFormat &&
+            this.activeEnemySecondIndex >= 0 &&
+            this.activeEnemySecondIndex !== safePrimary
+        ) {
+            return [safePrimary, this.activeEnemySecondIndex];
+        }
+        return [safePrimary];
     }
 
-    protected get pendingPlayerSwitches(): Array<{ slot: number; partyIndex: number }> {
-        if (this.phase === "executing") return [];
-        return this.pendingChoices.flatMap((choice, slot) => {
-            const match = /^switch (\d+)$/.exec(choice ?? "");
-            return match ? [{ slot, partyIndex: Number(match[1]) - 1 }] : [];
-        });
+    protected get pendingPlayerSwitches(): PendingPlayerSwitch[] {
+        if (this.phase === "executing") {
+            return [];
+        }
+        const switches: PendingPlayerSwitch[] = [];
+        const choices = Array.isArray(this.pendingChoices)
+            ? this.pendingChoices
+            : [];
+        for (let slot = 0; slot < choices.length; slot += 1) {
+            const rawChoice = choices[slot];
+            if (!hasPendingChoiceValue(rawChoice)) {
+                continue;
+            }
+            const match = /^switch (\d+)$/.exec(rawChoice.trim());
+            if (match !== null) {
+                const parsedSlotTarget = Number(match[1]) - 1;
+                if (Number.isFinite(parsedSlotTarget) && parsedSlotTarget >= 0) {
+                    switches.push({
+                        slot,
+                        partyIndex: parsedSlotTarget,
+                    });
+                }
+            }
+        }
+        return switches;
     }
 
     protected get displayedMoves(): BattleMove[] {
         if (this.phase === "targeting") {
-            return this.targetOptions.map((target, index) => ({
-                id: `target-${index}`,
-                name: target.name,
-                type: "normal",
-                category: "status",
-                power: 0,
-                accuracy: 100,
-                description: "Selecionar este alvo.",
-            }));
+            const options = Array.isArray(this.targetOptions)
+                ? this.targetOptions
+                : [];
+            const mappedTargets: BattleMove[] = [];
+            for (let index = 0; index < options.length; index += 1) {
+                const target = options[index];
+                mappedTargets.push({
+                    id: `target-${index}`,
+                    name: readNonEmptyString(target.name, ""),
+                    type: "normal",
+                    category: "status",
+                    power: 0,
+                    accuracy: 100,
+                    priority: 0,
+                    target: "selected-pokemon",
+                    pp: 1,
+                    maxPp: 1,
+                    description: "Selecionar este alvo.",
+                    selfBoost: {
+                        stat: "attack",
+                        stages: 0,
+                    },
+                    selfBoosts: [],
+                    targetDebuff: {
+                        stat: "attack",
+                        stages: 0,
+                        chance: 0,
+                    },
+                    targetDebuffs: [],
+                    statusEffect: {
+                        status: "poison",
+                        chance: 0,
+                        target: "enemy",
+                    },
+                    healRatio: 0,
+                    drainRatio: 0,
+                    recoilRatio: 0,
+                    minHits: 0,
+                    maxHits: 0,
+                    criticalStage: 0,
+                    disabled: false,
+                });
+            }
+            return mappedTargets;
         }
-        return this.choosingPokemon?.moves ?? [];
+        const activeChooser = this.choosingPokemon;
+        return Array.isArray(activeChooser.moves) ? activeChooser.moves : [];
     }
 
     protected startNewTurnPhase(): void {
@@ -169,7 +510,8 @@ export abstract class BattleSceneCore {
 
     protected resetBattleState(): void {
         this.turnPhases.reset();
-        this.simulatorRequest = null;
+        this.simulatorRequest = {} as SimulatorRequest;
+        this.hasSimulatorRequest = false;
         this.pendingChoices = [];
         this.forceSwitchSlots = [];
         this.switchOnlyRequest = false;
@@ -180,71 +522,139 @@ export abstract class BattleSceneCore {
         this.enemyParty = cloneParty(this.initialEnemyParty);
         this.activePlayerIndex = 0;
         this.activePlayerSecondIndex =
-            this.isDoublesFormat && this.playerParty.length > 1 ? 1 : null;
+            this.isDoublesFormat && this.playerParty.length > 1 ? 1 : -1;
         this.activeEnemyIndex = 0;
         this.activeEnemySecondIndex =
-            this.isDoublesFormat && this.enemyParty.length > 1 ? 1 : null;
+            this.isDoublesFormat && this.enemyParty.length > 1 ? 1 : -1;
         this.shake = { player: [0, 0], enemy: [0, 0] };
         this.attackTimer = { player: [0, 0], enemy: [0, 0] };
-        this.activeMoveEffect = null;
-        this.activeMoveAnimation = null;
+        this.activeMoveEffect = createEmptyMoveEffect();
+        this.activeMoveAnimation = {} as QueuedMoveAnimation;
+        this.hasActiveMoveAnimation = false;
         this.moveAnimationQueue = [];
-        this.currentProtocolMove = null;
-        this.deferredBattleRequest = null;
-        this.deferredRequestSync = null;
+        this.currentProtocolMove = {} as QueuedMoveAnimation;
+        this.hasCurrentProtocolMove = false;
+        this.deferredBattleRequest = {} as DeferredBattleRequest;
+        this.hasDeferredBattleRequest = false;
+        this.deferredRequestSync = () => {};
+        this.hasDeferredRequestSync = false;
         this.phase = "choosing";
         this.selectedMoveIndex = 0;
         this.introTimer = INTRO_VIGNETTE_DURATION;
         this.victoryElapsed = 0;
-        this.winnerSide = null;
-        this.statusMessage = this.player ? `O que ${this.player.name} vai fazer?` : "Sem Pokémon na equipe!";
+        this.winnerSide = "none";
+
+        const firstPlayer = resolveCombatantFromParty(this.playerParty, 0);
+        const firstPlayerName = readNonEmptyString(firstPlayer.name, "");
+        this.statusMessage =
+            firstPlayerName.length > 0
+                ? `O que ${firstPlayerName} vai fazer?`
+                : "Sem Pokémon na equipe!";
         this.emitBattleState();
     }
 
-    protected emitBattleState(): void {
-        this.engine.events.emit("battle:state", {
+    protected buildBattleStatePayload(): BattleStateEventPayload {
+        const activePlayer = this.player;
+        const activeEnemy = this.enemy;
+
+        const rawSecondPlayerIndex = readFiniteNumber(
+            this.activePlayerSecondIndex,
+            -1
+        );
+        const hasSecondPlayer =
+            this.isDoublesFormat &&
+            rawSecondPlayerIndex >= 0 &&
+            rawSecondPlayerIndex < this.playerParty.length &&
+            rawSecondPlayerIndex !== this.activePlayerIndex;
+        const secondPlayer = hasSecondPlayer
+            ? resolveCombatantFromParty(this.playerParty, rawSecondPlayerIndex)
+            : createEmptyCombatant();
+
+        const rawSecondEnemyIndex = readFiniteNumber(
+            this.activeEnemySecondIndex,
+            -1
+        );
+        const hasSecondEnemy =
+            this.isDoublesFormat &&
+            rawSecondEnemyIndex >= 0 &&
+            rawSecondEnemyIndex < this.enemyParty.length &&
+            rawSecondEnemyIndex !== this.activeEnemyIndex;
+        const secondEnemy = hasSecondEnemy
+            ? resolveCombatantFromParty(this.enemyParty, rawSecondEnemyIndex)
+            : createEmptyCombatant();
+
+        const resolvedWinner: "player" | "enemy" | "none" =
+            this.winnerSide === "player" || this.winnerSide === "enemy"
+                ? this.winnerSide
+                : "none";
+
+        const playerSummaryIndexes: number[] = [];
+        const currentPlayerActives = this.activePlayerIndexes;
+        for (let i = 0; i < currentPlayerActives.length; i += 1) {
+            playerSummaryIndexes.push(currentPlayerActives[i]);
+        }
+        const pendingSwitches = this.pendingPlayerSwitches;
+        for (let i = 0; i < pendingSwitches.length; i += 1) {
+            playerSummaryIndexes.push(pendingSwitches[i].partyIndex);
+        }
+
+        const shakePlayer0 = readFiniteNumber(this.shake.player[0], 0);
+        const shakePlayer1 = readFiniteNumber(this.shake.player[1], 0);
+        const shakeEnemy0 = readFiniteNumber(this.shake.enemy[0], 0);
+        const shakeEnemy1 = readFiniteNumber(this.shake.enemy[1], 0);
+
+        const attackPlayer0 = readFiniteNumber(this.attackTimer.player[0], 0);
+        const attackPlayer1 = readFiniteNumber(this.attackTimer.player[1], 0);
+        const attackEnemy0 = readFiniteNumber(this.attackTimer.enemy[0], 0);
+        const attackEnemy1 = readFiniteNumber(this.attackTimer.enemy[1], 0);
+
+        return {
             phase: this.phase,
             turnPhase: this.turnPhases.phase,
             moves: this.displayedMoves,
-            selectedMoveIndex: this.selectedMoveIndex,
+            selectedMoveIndex: readFiniteNumber(this.selectedMoveIndex, 0),
             canvasControlsVisible: true,
-            playerHp: this.player?.currentHp ?? 0,
-            playerMaxHp: this.player?.maxHp ?? 100,
-            playerStatStages: this.player?.statStages ?? createInitialStatStages(),
-            playerSecondHp: this.playerSecond?.currentHp,
-            playerSecondMaxHp: this.playerSecond?.maxHp,
-            enemyHp: this.enemy?.currentHp ?? 0,
-            enemyTypes: this.enemy?.types ?? [],
-            enemyMaxHp: this.enemy?.maxHp ?? 100,
-            enemySecondHp: this.enemySecond?.currentHp,
-            enemySecondMaxHp: this.enemySecond?.maxHp,
-            playerParty: toPartySummary(this.playerParty, [
-                ...this.activePlayerIndexes,
-                ...this.pendingPlayerSwitches.map(({ partyIndex }) => partyIndex),
-            ]),
+            playerHp: readFiniteNumber(activePlayer.currentHp, 0),
+            playerMaxHp: readFiniteNumber(activePlayer.maxHp, 0),
+            playerStatStages: activePlayer.statStages,
+            playerSecondHp: hasSecondPlayer
+                ? readFiniteNumber(secondPlayer.currentHp, 0)
+                : 0,
+            playerSecondMaxHp: hasSecondPlayer
+                ? readFiniteNumber(secondPlayer.maxHp, 0)
+                : 0,
+            enemyHp: readFiniteNumber(activeEnemy.currentHp, 0),
+            enemyTypes: Array.isArray(activeEnemy.types)
+                ? activeEnemy.types
+                : [],
+            enemyMaxHp: readFiniteNumber(activeEnemy.maxHp, 0),
+            enemySecondHp: hasSecondEnemy
+                ? readFiniteNumber(secondEnemy.currentHp, 0)
+                : 0,
+            enemySecondMaxHp: hasSecondEnemy
+                ? readFiniteNumber(secondEnemy.maxHp, 0)
+                : 0,
+            playerParty: toPartySummary(this.playerParty, playerSummaryIndexes),
             enemyParty: toPartySummary(this.enemyParty, this.activeEnemyIndexes),
             playerActiveIndexes: this.activePlayerIndexes,
             enemyActiveIndexes: this.activeEnemyIndexes,
             shake: {
-                player: [...this.shake.player],
-                enemy: [...this.shake.enemy],
+                player: [shakePlayer0, shakePlayer1],
+                enemy: [shakeEnemy0, shakeEnemy1],
             },
             attackTimer: {
-                player: [...this.attackTimer.player],
-                enemy: [...this.attackTimer.enemy],
+                player: [attackPlayer0, attackPlayer1],
+                enemy: [attackEnemy0, attackEnemy1],
             },
-            activeMoveEffect: this.activeMoveEffect
-                ? {
-                      ...this.activeMoveEffect,
-                      from: { ...this.activeMoveEffect.from },
-                      to: { ...this.activeMoveEffect.to },
-                  }
-                : null,
-            introTimer: this.introTimer,
-            victoryElapsed: this.victoryElapsed,
-            winnerSide: this.winnerSide,
-            message: this.statusMessage,
-        });
+            introTimer: readFiniteNumber(this.introTimer, 0),
+            victoryElapsed: readFiniteNumber(this.victoryElapsed, 0),
+            winnerSide: resolvedWinner,
+            message: readNonEmptyString(this.statusMessage, ""),
+        };
+    }
+
+    protected emitBattleState(): void {
+        this.engine.events.emit("battle:state", this.buildBattleStatePayload());
     }
 
     protected abstract updateRequestedMoves(slot: number): void;

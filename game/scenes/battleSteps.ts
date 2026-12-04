@@ -21,7 +21,7 @@ export interface AttackStepContext {
     setStatusMessage: (msg: string) => void;
     setAttackTimer: (side: BattleSide, duration: number) => void;
     setActiveMoveEffect: (effect: RenderedMoveEffect | null) => void;
-    onStartMove?: (
+    onStartMove: (
         actorSide: BattleSide,
         attacker: BattleCombatant,
         move: BattleMove

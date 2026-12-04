@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+
 import { usePokemonTheme } from "@/context/pokemonThemeContext";
 import { DEFAULT_STYLE, TYPE_STYLES } from "@/styles/type_styles";
 import Header from "../Header";

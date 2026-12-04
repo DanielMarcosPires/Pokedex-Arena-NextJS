@@ -67,7 +67,11 @@ export class TestScene implements Scene {
       "WASD / Setas para mover · Enter / Espaço para testar evento",
       16,
       16,
-      { color: "#cbd5e1", font: "14px sans-serif" }
+      {
+        color: "#cbd5e1", font: "14px sans-serif",
+        align: "center",
+        baseline: "alphabetic"
+      }
     );
   }
 

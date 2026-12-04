@@ -3,19 +3,25 @@
 import { useState } from "react";
 import type { BattleRuleset } from "@/game/battle/pokemonShowdownSimulator";
 import type { OnlineRoomRole } from "@/game/online/supabaseRoom";
+import {
+    copyRoomInviteLink,
+    resolveHostStatusText,
+    resolveGuestStatusText,
+    resolveLobbyHelperText,
+} from "./typescript/onlineRoomLobbyHelpers";
 
 interface OnlineRoomPanelProps {
-    roomCode: string | null;
-    role: OnlineRoomRole | null;
+    roomCode: string;
+    role: OnlineRoomRole;
     playerName: string;
-    opponentName: string | null;
+    opponentName: string;
     opponentConnected: boolean;
     ownReady: boolean;
     opponentReady: boolean;
     settings: BattleRuleset;
     canStart: boolean;
     busy: boolean;
-    error: string | null;
+    error: string;
     onCreate: (name: string) => void;
     onJoin: (code: string, name: string) => void;
     onLeave: () => void;
@@ -44,23 +50,42 @@ export function OnlineRoomPanel({
     const [nameInput, setNameInput] = useState(playerName);
     const [codeInput, setCodeInput] = useState("");
     const [copyMessage, setCopyMessage] = useState("");
-    const isOwner = role === "owner";
 
-    async function copyInviteLink() {
-        const inviteUrl = new URL(window.location.href);
-        inviteUrl.searchParams.set("room", roomCode ?? "");
-        try {
-            await navigator.clipboard.writeText(inviteUrl.toString());
-            setCopyMessage("Link copiado!");
-        } catch {
-            setCopyMessage("Não foi possível copiar o link.");
-        }
+    const hasRoom = roomCode.trim().length > 0;
+    const isOwner = role === "owner";
+    const trimmedName = nameInput.trim();
+    const trimmedCode = codeInput.trim();
+    const canSubmitCreate = !busy && trimmedName.length > 0;
+    const canSubmitJoin = !busy && trimmedCode.length === 8 && trimmedName.length > 0;
+
+    async function handleCopyInvite() {
+        const message = await copyRoomInviteLink(roomCode);
+        setCopyMessage(message);
     }
+
+    const hostLabel = isOwner
+        ? playerName
+        : opponentName.trim().length > 0
+            ? opponentName
+            : "Anfitrião";
+    const guestLabel = isOwner
+        ? opponentName.trim().length > 0
+            ? opponentName
+            : "Aguardando jogador..."
+        : playerName;
+    const hostStatus = resolveHostStatusText({ isOwner, ownReady, opponentReady });
+    const guestStatus = resolveGuestStatusText({
+        isOwner,
+        opponentConnected,
+        ownReady,
+        opponentReady,
+    });
+    const helperText = resolveLobbyHelperText({ role, canStart, ownReady, opponentReady });
 
     return (
         <section className="w-full rounded-2xl border border-violet-500/30 bg-slate-900/90 p-5 text-slate-100 shadow-xl">
             <div className="mb-4 text-center">
-                <p className="text-xl font-bold uppercase tracking-[0.2em] text-violet-300">
+                <p className="text-xl font-bold tracking-[0.2em] text-violet-300 uppercase">
                     Sala online
                 </p>
                 <h2 className="mt-1 text-xl font-black text-white">
@@ -71,7 +96,7 @@ export function OnlineRoomPanel({
                 </p>
             </div>
 
-            {!roomCode ? (
+            {!hasRoom ? (
                 <div className="mx-auto grid max-w-2xl gap-4 sm:grid-cols-2">
                     <label className="flex flex-col gap-2 text-sm font-semibold text-slate-300 sm:col-span-2">
                         Seu nome na sala
@@ -86,8 +111,8 @@ export function OnlineRoomPanel({
 
                     <button
                         type="button"
-                        disabled={busy || !nameInput.trim()}
-                        onClick={() => onCreate(nameInput.trim())}
+                        disabled={!canSubmitCreate}
+                        onClick={() => onCreate(trimmedName)}
                         className="rounded-lg bg-violet-500 px-4 py-3 text-sm font-bold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         Criar sala
@@ -98,11 +123,13 @@ export function OnlineRoomPanel({
                             value={codeInput}
                             maxLength={8}
                             onChange={(event) =>
-                                setCodeInput(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))
+                                setCodeInput(
+                                    event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "")
+                                )
                             }
                             onKeyDown={(event) => {
-                                if (event.key === "Enter" && codeInput.length === 8 && nameInput.trim()) {
-                                    onJoin(codeInput.trim(), nameInput.trim());
+                                if (event.key === "Enter" && canSubmitJoin) {
+                                    onJoin(trimmedCode, trimmedName);
                                 }
                             }}
                             className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-center font-mono tracking-widest text-white outline-none focus:border-violet-400"
@@ -111,8 +138,8 @@ export function OnlineRoomPanel({
                         />
                         <button
                             type="button"
-                            disabled={busy || codeInput.length !== 8 || !nameInput.trim()}
-                            onClick={() => onJoin(codeInput.trim(), nameInput.trim())}
+                            disabled={!canSubmitJoin}
+                            onClick={() => onJoin(trimmedCode, trimmedName)}
                             className="rounded-lg border border-violet-400/50 px-4 py-2 text-sm font-bold text-violet-200 transition hover:bg-violet-500/15 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             Entrar
@@ -128,48 +155,32 @@ export function OnlineRoomPanel({
                         </strong>
                         <button
                             type="button"
-                            onClick={() => void copyInviteLink()}
+                            onClick={() => void handleCopyInvite()}
                             className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-bold text-slate-200 transition hover:bg-slate-800"
                         >
                             Copiar link
                         </button>
-                        {copyMessage && (
+                        {copyMessage ? (
                             <span role="status" className="text-xs text-emerald-300">
                                 {copyMessage}
                             </span>
-                        )}
+                        ) : null}
                     </div>
 
                     <div className="grid gap-3 sm:grid-cols-2">
                         <div className="rounded-xl border border-sky-500/30 bg-sky-950/30 p-3">
-                            <p className="text-xs font-bold uppercase text-sky-300">
+                            <p className="text-xs font-bold text-sky-300 uppercase">
                                 Anfitrião
                             </p>
-                            <p className="mt-1 font-semibold text-white">
-                                {isOwner ? playerName : opponentName ?? "Anfitrião"}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-400">
-                                {isOwner ? (ownReady ? "Time confirmado" : "Escolhendo o time") : "Dono das regras"}
-                            </p>
+                            <p className="mt-1 font-semibold text-white">{hostLabel}</p>
+                            <p className="mt-1 text-xs text-slate-400">{hostStatus}</p>
                         </div>
                         <div className="rounded-xl border border-rose-500/30 bg-rose-950/30 p-3">
-                            <p className="text-xs font-bold uppercase text-rose-300">
+                            <p className="text-xs font-bold text-rose-300 uppercase">
                                 Convidado
                             </p>
-                            <p className="mt-1 font-semibold text-white">
-                                {isOwner ? opponentName ?? "Aguardando jogador..." : playerName}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-400">
-                                {!opponentConnected
-                                    ? "Aguardando conexão"
-                                    : isOwner
-                                      ? opponentReady
-                                          ? "Time confirmado"
-                                          : "Escolhendo o time"
-                                      : ownReady
-                                        ? "Time confirmado"
-                                        : "Escolha seu time"}
-                            </p>
+                            <p className="mt-1 font-semibold text-white">{guestLabel}</p>
+                            <p className="mt-1 text-xs text-slate-400">{guestStatus}</p>
                         </div>
                     </div>
 
@@ -184,7 +195,10 @@ export function OnlineRoomPanel({
                                 onChange={(event) =>
                                     onSettingsChange({
                                         ...settings,
-                                        format: event.target.value === "doubles" ? "doubles" : "singles",
+                                        format:
+                                            event.target.value === "doubles"
+                                                ? "doubles"
+                                                : "singles",
                                     })
                                 }
                                 className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-bold text-white"
@@ -196,10 +210,12 @@ export function OnlineRoomPanel({
                             </select>
                         ) : (
                             <span className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-bold text-white">
-                                {settings.format === "doubles" ? "Dupla (2×2)" : "Individual (1×1)"}
+                                {settings.format === "doubles"
+                                    ? "Dupla (2×2)"
+                                    : "Individual (1×1)"}
                             </span>
                         )}
-                        {isOwner && (
+                        {isOwner ? (
                             <button
                                 type="button"
                                 disabled={busy || !canStart}
@@ -208,31 +224,25 @@ export function OnlineRoomPanel({
                             >
                                 Iniciar batalha
                             </button>
-                        )}
+                        ) : null}
                     </div>
 
-                    {isOwner && !canStart && (
-                        <p className="text-center text-xs text-slate-500">
-                            Confirme seu time e aguarde o convidado confirmar o dele.
-                        </p>
-                    )}
-                    {!isOwner && (
-                        <p className="text-center text-xs text-slate-500">
-                            {ownReady && opponentReady
-                                ? "Os dois times estão confirmados. O anfitrião iniciará a batalha."
-                                : "Confirme seu time no painel abaixo quando estiver pronto."}
-                        </p>
-                    )}
+                    {helperText ? (
+                        <p className="text-center text-xs text-slate-500">{helperText}</p>
+                    ) : null}
                 </div>
             )}
 
-            {error && (
-                <p role="alert" className="mt-4 rounded-lg border border-red-500/30 bg-red-950/40 p-3 text-center text-sm text-red-200">
+            {error ? (
+                <p
+                    role="alert"
+                    className="mt-4 rounded-lg border border-red-500/30 bg-red-950/40 p-3 text-center text-sm text-red-200"
+                >
                     {error}
                 </p>
-            )}
+            ) : null}
 
-            {roomCode && (
+            {hasRoom ? (
                 <div className="mt-4 text-center">
                     <button
                         type="button"
@@ -243,7 +253,7 @@ export function OnlineRoomPanel({
                         Sair da sala
                     </button>
                 </div>
-            )}
+            ) : null}
         </section>
     );
 }

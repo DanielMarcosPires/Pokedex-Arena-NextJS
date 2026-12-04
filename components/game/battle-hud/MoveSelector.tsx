@@ -25,6 +25,7 @@ export function MoveSelector({
     return (
         <ul className="grid w-full grid-cols-1 gap-3 md:grid-cols-2">
             {moves.map((move, index) => {
+                console.log(move)
                 const isSelected = index === selectedMoveIndex;
                 const multiplier = getMoveEffectiveness(move.type, enemyTypes);
                 const effBadge = getEffectivenessBadge(multiplier);

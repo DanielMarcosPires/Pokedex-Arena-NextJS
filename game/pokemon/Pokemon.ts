@@ -1,3 +1,5 @@
+import { PokemonSprites } from "@/components/game/team-builder/PartySlotsPreview";
+
 export interface PokemonStats {
   hp: number;
   attack: number;
@@ -38,7 +40,7 @@ export interface PokeApiMoveItem {
     name: string;
     url: string;
   };
-  version_group_details?: PokeApiMoveVersionDetail[];
+  version_group_details: PokeApiMoveVersionDetail[];
 }
 
 export interface PokemonMoveSummary {
@@ -87,36 +89,90 @@ export interface PokeApiPokemonResponse {
   sprites: Sprites;
 }
 
-function normalizeStats(stats: PokeApiStatItem[] | PokemonStats): PokemonStats {
-  if (!Array.isArray(stats)) {
-    return stats;
-  }
+const EMPTY_MOVE_DETAIL: PokeApiMoveVersionDetail = {
+  level_learned_at: 0,
+  move_learn_method: {
+    name: "level-up",
+    url: "",
+  },
+  version_group: {
+    name: "",
+    url: "",
+  },
+};
 
-  const byName = new Map(stats.map((item) => [item.stat.name, item.base_stat]));
+function readStatValue(byName: Map<string, number>, key: string): number {
+  const found = byName.get(key);
+  return typeof found === "number" && Number.isFinite(found) ? found : 0;
+}
+
+function normalizePokemonSprites(rawSprites: Sprites): PokemonSprites {
+  const frontDefault =
+    typeof rawSprites.front_default === "string"
+      ? rawSprites.front_default.trim()
+      : "";
 
   return {
-    hp: byName.get("hp") ?? 0,
-    attack: byName.get("attack") ?? 0,
-    defense: byName.get("defense") ?? 0,
-    specialAttack: byName.get("special-attack") ?? 0,
-    specialDefense: byName.get("special-defense") ?? 0,
-    speed: byName.get("speed") ?? 0,
+    front_default: frontDefault,
   };
 }
 
-function normalizeMoves(moves: PokeApiMoveItem[] = []): PokemonMoveSummary[] {
-  return moves.map((item) => {
-    const latestDetail = item.version_group_details?.at(-1);
-
+function normalizeStats(stats: PokeApiStatItem[] | PokemonStats): PokemonStats {
+  if (!Array.isArray(stats)) {
     return {
-      name: item.move.name,
-      levelLearnedAt: latestDetail?.level_learned_at ?? 0,
-      learnMethod: latestDetail?.move_learn_method.name ?? "unknown",
+      hp: stats.hp,
+      attack: stats.attack,
+      defense: stats.defense,
+      specialAttack: stats.specialAttack,
+      specialDefense: stats.specialDefense,
+      speed: stats.speed,
     };
-  });
+  }
+
+  const byName = new Map<string, number>();
+  for (let i = 0; i < stats.length; i += 1) {
+    const item = stats[i];
+    byName.set(item.stat.name, item.base_stat);
+  }
+
+  return {
+    hp: readStatValue(byName, "hp"),
+    attack: readStatValue(byName, "attack"),
+    defense: readStatValue(byName, "defense"),
+    specialAttack: readStatValue(byName, "special-attack"),
+    specialDefense: readStatValue(byName, "special-defense"),
+    speed: readStatValue(byName, "speed"),
+  };
+}
+
+function normalizeMoves(moves: PokeApiMoveItem[]): PokemonMoveSummary[] {
+  const normalized: PokemonMoveSummary[] = [];
+
+  for (let i = 0; i < moves.length; i += 1) {
+    const item = moves[i];
+    const details = item.version_group_details;
+    const latestDetail =
+      details.length > 0 ? details[details.length - 1] : EMPTY_MOVE_DETAIL;
+
+    const levelLearnedAt = Number.isFinite(latestDetail.level_learned_at)
+      ? latestDetail.level_learned_at
+      : 0;
+
+    const rawLearnMethod = latestDetail.move_learn_method.name.trim();
+    const learnMethod = rawLearnMethod.length > 0 ? rawLearnMethod : "level-up";
+
+    normalized.push({
+      name: item.move.name,
+      levelLearnedAt,
+      learnMethod,
+    });
+  }
+
+  return normalized;
 }
 
 export class Pokemon {
+  public readonly id: string;
   public readonly serialId: string;
   public readonly name: string;
   public readonly types: string[];
@@ -124,16 +180,32 @@ export class Pokemon {
   public readonly moves: PokemonMoveSummary[];
   public readonly stats: PokemonStats;
   private readonly sprite: Sprites;
-    id: string | undefined;
+  sprites: PokemonSprites;
 
   constructor(pokemon: PokeApiPokemonResponse) {
-    this.serialId = String(pokemon.id);
+    const resolvedId = String(pokemon.id);
+    const resolvedSprites = normalizePokemonSprites(pokemon.sprites);
+    this.sprites = resolvedSprites;
+    this.id = resolvedId;
+    this.serialId = resolvedId;
     this.name = pokemon.name;
-    this.types = pokemon.types.map(({ type }) => type.name);
-    this.abilities = pokemon.abilities.map((item) => ({
-      name: item.ability.name,
-      isHidden: item.is_hidden,
-    }));
+
+    const resolvedTypes: string[] = [];
+    for (let i = 0; i < pokemon.types.length; i += 1) {
+      resolvedTypes.push(pokemon.types[i].type.name);
+    }
+    this.types = resolvedTypes;
+
+    const resolvedAbilities: PokemonAbilitySummary[] = [];
+    for (let i = 0; i < pokemon.abilities.length; i += 1) {
+      const abilityEntry = pokemon.abilities[i];
+      resolvedAbilities.push({
+        name: abilityEntry.ability.name,
+        isHidden: abilityEntry.is_hidden,
+      });
+    }
+    this.abilities = resolvedAbilities;
+
     this.moves = normalizeMoves(pokemon.moves);
     this.stats = normalizeStats(pokemon.stats);
     this.sprite = pokemon.sprites;

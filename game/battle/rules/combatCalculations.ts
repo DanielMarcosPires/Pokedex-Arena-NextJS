@@ -5,8 +5,8 @@ import { normalizeMoveSlug } from "./moveInference";
 
 export function getCriticalHitChance(move: BattleMove): number {
     const moveWithCrit = move as BattleMove & {
-        critChance?: number;
-        highCrit?: boolean;
+        critChance: number;
+        highCrit: boolean;
     };
     if (typeof moveWithCrit.critChance === "number") {
         return Math.max(0, Math.min(1, moveWithCrit.critChance));

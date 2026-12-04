@@ -11,6 +11,7 @@ import {
 import type { SimulatorRequest } from "@/game/battle/pokemonShowdownSimulator";
 import type { CanvasPokeballState } from "@/game/scenes/BattleScene";
 import type { Point2D } from "@/game/battle/Moves/MoveEffects";
+import { EMPTY_COMBATANT } from "../BattleStageView";
 
 export interface ChoiceTarget {
     name: string;
@@ -41,21 +42,24 @@ export function getRequestedMemberIndex(
     party: BattleCombatant[],
     unusedIndexes: Set<number>,
     activeIndexes: number[]
-): number | undefined {
+): number {
     const nickname = getNickname(requested.ident).toLowerCase();
     const species = requested.details.split(",")[0].trim().toLowerCase();
     const matches = [...unusedIndexes].filter((index) => {
         const member = party[index];
+        if (!member) return false;
+        const speciesName = member.species ? member.species : member.name;
         return (
             member.name.toLowerCase() === nickname ||
-            (member.species ?? member.name).toLowerCase() === species
+            speciesName.toLowerCase() === species
         );
     });
     const activeMatch = matches.find((index) => activeIndexes.includes(index));
     const benchMatch = matches.find((index) => !activeIndexes.includes(index));
-    return requested.active
-        ? (activeMatch ?? matches[0])
-        : (benchMatch ?? matches[0]);
+    const preferredMatch = requested.active ? activeMatch : benchMatch;
+    if (typeof preferredMatch === "number") return preferredMatch;
+    if (typeof matches[0] === "number") return matches[0];
+    return -1;
 }
 
 export function isRequestMemberAvailable(condition: string): boolean {
@@ -66,17 +70,17 @@ export function isRequestMemberAvailable(condition: string): boolean {
 export function summaryFallbackAlive(
     partySummary: PartySlotSummary[],
     index: number,
-    member: BattleCombatant | undefined
+    member: BattleCombatant
 ): boolean {
     const summary = partySummary.find((entry) => entry.index === index);
     if (summary) return !summary.fainted;
-    return Boolean(member && member.currentHp > 0);
+    return member.currentHp > 0;
 }
 
 export function getTargets(
     moveTarget: string,
     actorSlot: number,
-    ownSide: RequestedSidePokemon | undefined,
+    ownSide: RequestedSidePokemon,
     ownPartyIndexes: ReadonlyMap<number, number>,
     opponents: PartySlotSummary[],
     opponentActiveIndexes: number[]
@@ -95,6 +99,7 @@ export function getTargets(
             const member = opponents.find((entry) => entry.index === partyIndex);
             if (!member || member.fainted) return;
             targets.push({
+                name: member.name,
                 choice: position + 1,
                 label: member.name,
                 side: "enemy",
@@ -104,18 +109,21 @@ export function getTargets(
     }
 
     if (ALLY_TARGET_MOVES.has(moveTarget)) {
-        const activeAllies = (ownSide ?? [])
+        const activeAllies = ownSide
             .map((member, requestIndex) => ({ member, requestIndex }))
             .filter(({ member }) => member.active);
 
         activeAllies.forEach(({ member, requestIndex }, slot) => {
             const isActor = slot === actorSlot;
             if (moveTarget === "adjacentAlly" && isActor) return;
+            const nickname = getNickname(member.ident);
+            const mappedIndex = ownPartyIndexes.get(requestIndex);
             targets.push({
+                name: nickname,
                 choice: -(slot + 1),
-                label: `${getNickname(member.ident)}${isActor ? " (você)" : ""}`,
+                label: isActor ? `${nickname} (você)` : nickname,
                 side: "player",
-                partyIndex: ownPartyIndexes.get(requestIndex) ?? slot,
+                partyIndex: typeof mappedIndex === "number" ? mappedIndex : slot,
             });
         });
     }
@@ -123,21 +131,109 @@ export function getTargets(
     return targets;
 }
 
+export function buildValidatedCombatant(params: {
+    base: BattleCombatant;
+    fallbackName: string;
+    level: number;
+    hp: number;
+    maxHp: number;
+    spriteUrl: string;
+    attack: number;
+    defense: number;
+    specialAttack: number;
+    specialDefense: number;
+    speed: number;
+}): BattleCombatant {
+    const {
+        base,
+        fallbackName,
+        level,
+        hp,
+        maxHp,
+        spriteUrl,
+        attack,
+        defense,
+        specialAttack,
+        specialDefense,
+        speed,
+    } = params;
+
+    const validName =
+        base.name.trim().length > 0
+            ? base.name.trim()
+            : fallbackName.trim() || "Pokémon";
+    const validLevel =
+        typeof base.level === "number" && base.level > 0
+            ? base.level
+            : Math.max(1, level);
+    const validMaxHp = maxHp > 0 ? maxHp : base.maxHp > 0 ? base.maxHp : 1;
+    const validCurrentHp = Math.max(0, Math.min(hp, validMaxHp));
+    const validHp =
+        typeof base.hp === "number" && base.hp > 0 ? base.hp : validCurrentHp;
+
+    return {
+        ...base,
+        name: validName,
+        level: validLevel,
+        hp: validHp,
+        currentHp: validCurrentHp,
+        maxHp: validMaxHp,
+        spriteUrl: base.spriteUrl.trim().length > 0 ? base.spriteUrl : spriteUrl,
+        attack: typeof base.attack === "number" ? base.attack : attack,
+        defense: typeof base.defense === "number" ? base.defense : defense,
+        specialAttack:
+            typeof base.specialAttack === "number"
+                ? base.specialAttack
+                : specialAttack,
+        specialDefense:
+            typeof base.specialDefense === "number"
+                ? base.specialDefense
+                : specialDefense,
+        speed: typeof base.speed === "number" ? base.speed : speed,
+        types: base.types,
+        moves: base.moves,
+    };
+}
+
 export function getRenderedCombatant(
     party: BattleCombatant[],
     partySummary: PartySlotSummary[],
-    partyIndex: number
-): BattleCombatant | undefined {
-    const combatant = party[partyIndex];
-    if (!combatant) return undefined;
+    partyIndex: number,
+    fallbackName = "Pokémon"
+): BattleCombatant {
+    const combatant = party[partyIndex] ?? EMPTY_COMBATANT;
     const summary = partySummary.find((member) => member.index === partyIndex);
-    if (!summary) return combatant;
-    return {
-        ...combatant,
-        currentHp: summary.currentHp,
+    const level = typeof combatant.level === "number" && combatant.level > 0 ? combatant.level : 50;
+
+    if (!summary) {
+        return buildValidatedCombatant({
+            base: combatant,
+            fallbackName,
+            level,
+            hp: combatant.currentHp,
+            maxHp: combatant.maxHp,
+            spriteUrl: "",
+            attack: 0,
+            defense: 0,
+            specialAttack: 0,
+            specialDefense: 0,
+            speed: 0,
+        });
+    }
+
+    return buildValidatedCombatant({
+        base: combatant,
+        fallbackName,
+        level,
+        hp: summary.currentHp,
         maxHp: summary.maxHp,
-        status: summary.status,
-    };
+        spriteUrl: "",
+        attack: 0,
+        defense: 0,
+        specialAttack: 0,
+        specialDefense: 0,
+        speed: 0,
+    });
 }
 
 export function getPokeballSlots(
@@ -158,11 +254,7 @@ export function swapSideTimers(
     return { player: timers.enemy, enemy: timers.player };
 }
 
-export function remapMoveEffect(
-    effect: RenderedMoveEffect | null
-): RenderedMoveEffect | null {
-    if (!effect) return null;
-
+export function remapMoveEffect(effect: RenderedMoveEffect): RenderedMoveEffect {
     const layout = getArenaLayout(800, 480);
     const hostPlayerPositions: Point2D[] = [
         layout.playerPos,
@@ -172,19 +264,26 @@ export function remapMoveEffect(
         layout.enemyPos,
         { x: 800 * 0.62, y: layout.enemyPos.y + 42 },
     ];
+
+    const fallbackPlayerPos: Point2D = hostPlayerPositions[0] ?? { x: 0, y: 0 };
+    const fallbackEnemyPos: Point2D = hostEnemyPositions[0] ?? { x: 0, y: 0 };
+
     const mirroredPairs: Array<{ from: Point2D; to: Point2D }> = [
         ...hostPlayerPositions.map((from, index) => ({
             from,
-            to: hostEnemyPositions[index]!,
+            to: hostEnemyPositions[index] ?? fallbackEnemyPos,
         })),
         ...hostEnemyPositions.map((from, index) => ({
             from,
-            to: hostPlayerPositions[index]!,
+            to: hostPlayerPositions[index] ?? fallbackPlayerPos,
         })),
     ];
 
     const remapPoint = (point: Point2D): Point2D => {
-        let bestPair = mirroredPairs[0]!;
+        let bestPair = mirroredPairs[0] ?? {
+            from: fallbackPlayerPos,
+            to: fallbackEnemyPos,
+        };
         let bestDistance = Number.POSITIVE_INFINITY;
 
         for (const pair of mirroredPairs) {

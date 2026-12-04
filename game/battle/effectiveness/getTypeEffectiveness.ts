@@ -39,7 +39,7 @@ export type BattleStatusEffect =
 export interface BattleMoveStatChange {
   stat: StatBoostTarget;
   stages: number;
-  chance?: number;
+  chance: number;
 }
 
 export interface BattleMove {
@@ -50,31 +50,33 @@ export interface BattleMove {
   power: number;
   accuracy: number;
   description: string;
-  priority?: number;
-  target?: string;
-  selfBoost?: {
+  priority: number;
+  target: string;
+  pp:number;
+  maxPp:number;
+  selfBoost: {
     stat: StatBoostTarget;
     stages: number;
   };
-  selfBoosts?: BattleMoveStatChange[];
-  targetDebuff?: {
+  selfBoosts: BattleMoveStatChange[];
+  targetDebuff: {
     stat: StatBoostTarget;
     stages: number;
-    chance?: number;
+    chance: number;
   };
-  targetDebuffs?: BattleMoveStatChange[];
-  statusEffect?: {
+  targetDebuffs: BattleMoveStatChange[];
+  statusEffect: {
     status: BattleStatusEffect;
-    chance?: number;
-    target?: "self" | "enemy";
+    chance: number;
+    target: "self" | "enemy";
   };
-  healRatio?: number;
-  drainRatio?: number;
-  recoilRatio?: number;
-  minHits?: number;
-  maxHits?: number;
-  criticalStage?: number;
-  disabled?: boolean;
+  healRatio: number;
+  drainRatio: number;
+  recoilRatio: number;
+  minHits: number;
+  maxHits: number;
+  criticalStage: number;
+  disabled: boolean;
 }
 
 /**

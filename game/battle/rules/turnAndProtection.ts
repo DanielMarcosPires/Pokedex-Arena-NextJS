@@ -53,8 +53,8 @@ export function getMovePriority(move?: Partial<BattleMove> & { priority?: number
 export function getMoveTurnOrder(
     player: BattleRuleCombatant,
     enemy: BattleRuleCombatant,
-    playerMove?: Partial<BattleMove> & { priority?: number },
-    enemyMove?: Partial<BattleMove> & { priority?: number }
+    playerMove: Partial<BattleMove> & { priority?: number },
+    enemyMove: Partial<BattleMove> & { priority?: number }
 ): { first: "player" | "enemy"; second: "player" | "enemy" } {
     const playerPriority = getMovePriority(playerMove);
     const enemyPriority = getMovePriority(enemyMove);

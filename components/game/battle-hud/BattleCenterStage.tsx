@@ -14,12 +14,12 @@ export {
 interface BattleCenterStageProps {
     canvasRef: RefObject<HTMLCanvasElement | null>;
     loading: boolean;
-    loadingMessage?: string;
-    onPointerDown?: PointerEventHandler<HTMLCanvasElement>;
-    perspective?: BattlePerspectiveRole;
-    isSwitching?: boolean;
-    className?: string;
-    children?: ReactNode;
+    loadingMessage: string;
+    onPointerDown: PointerEventHandler<HTMLCanvasElement>;
+    perspective: BattlePerspectiveRole;
+    isSwitching: boolean;
+    className: string;
+    children: ReactNode;
 }
 
 export function BattleCenterStage({
@@ -30,7 +30,7 @@ export function BattleCenterStage({
     perspective = "owner",
     isSwitching = false,
     className = "",
-    children,
+    children = <></>,
 }: BattleCenterStageProps) {
     return (
         <BattlefieldProvider perspective={perspective} isSwitching={isSwitching}>

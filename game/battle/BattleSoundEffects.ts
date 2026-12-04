@@ -7,10 +7,10 @@ export type BattleStatusAudioKey =
     | "freeze";
 
 export interface MoveAudioSource {
-    id?: string;
-    name?: string;
-    audioFile?: string;
-    sfx?: string;
+    id: string;
+    name: string;
+    audioFile: string;
+    sfx: string;
 }
 
 const GEN3_MOVES_BASE_PATH =

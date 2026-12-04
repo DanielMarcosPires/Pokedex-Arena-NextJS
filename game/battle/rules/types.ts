@@ -18,14 +18,14 @@ export type StatusCondition =
 
 export interface StatusMoveEffect {
     status: Exclude<StatusCondition, "none">;
-    chance?: number; // 0 a 100 (padrão: 100 para golpe de status)
-    target?: "self" | "enemy";
+    chance: number; // 0 a 100 (padrão: 100 para golpe de status)
+    target: "self" | "enemy";
 }
 
 export interface StatChangeEntry {
     stat: StatBoostTarget;
     stages: number; // positivo aumenta, negativo reduz (ex.: +1, +2, -1, -2)
-    chance?: number; // 0 a 100 (padrão: 100)
+    chance: number; // 0 a 100 (padrão: 100)
 }
 
 export interface BattleRuleCombatant {
@@ -38,34 +38,34 @@ export interface BattleRuleCombatant {
     specialAttack: number;
     specialDefense: number;
     speed: number;
-    status?: StatusCondition | null;
-    sleepTurns?: number;
-    toxicTurns?: number;
-    statStages?: Partial<Record<StatBoostTarget, number>>;
+    status: StatusCondition | null;
+    sleepTurns: number;
+    toxicTurns: number;
+    statStages: Partial<Record<StatBoostTarget, number>>;
 }
 
 export interface AttackResult {
     hit: boolean;
-    blockedByProtect?: boolean;
+    blockedByProtect: boolean;
     damage: number;
     effectiveness: number;
-    isCritical?: boolean;
-    criticalMultiplier?: number;
-    boostedStat?: StatBoostTarget;
-    boostedStats?: StatChangeEntry[];
-    debuffedStat?: StatBoostTarget;
-    debuffedStats?: StatChangeEntry[];
-    statChangeMessages?: string[];
-    healedAmount?: number;
-    recoilDamage?: number;
-    appliedStatus?: Exclude<StatusCondition, "none">;
-    statusReason?: string;
+    isCritical: boolean;
+    criticalMultiplier: number;
+    boostedStat: StatBoostTarget;
+    boostedStats: StatChangeEntry[];
+    debuffedStat: StatBoostTarget;
+    debuffedStats: StatChangeEntry[];
+    statChangeMessages: string[];
+    healedAmount: number;
+    recoilDamage: number;
+    appliedStatus: Exclude<StatusCondition, "none">;
+    statusReason: string;
 }
 
 export interface PreMoveCheckResult {
     canAct: boolean;
-    message?: string;
-    statusCleared?: boolean;
+    message: string;
+    statusCleared: boolean;
 }
 
 export interface EndOfTurnStatusResult {
@@ -80,8 +80,8 @@ export interface ProtectionTracker {
 }
 
 export interface ResolveAttackOptions {
-    rng?: () => number;
-    defenderProtected?: boolean;
-    criticalMultiplier?: number;
+    rng: () => number;
+    defenderProtected: boolean;
+    criticalMultiplier: number;
 }
 

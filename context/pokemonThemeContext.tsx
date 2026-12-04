@@ -7,9 +7,9 @@ export interface PokemonInfoData {
   name: string;
   types: string[];
   abilities: PokemonAbilitySummary[];
-  moves?: PokemonMoveSummary[];
-  description?: string;
-  sprite?: string;
+  moves: PokemonMoveSummary[];
+  description: string;
+  sprite: string;
   stats: {
     hp: number;
     attack: number;
@@ -20,28 +20,54 @@ export interface PokemonInfoData {
   };
 }
 
+export const EMPTY_POKEMON_INFO: PokemonInfoData = {
+  name: "",
+  types: [],
+  abilities: [],
+  moves: [],
+  description: "",
+  sprite: "",
+  stats: {
+    hp: 0,
+    attack: 0,
+    defense: 0,
+    specialAttack: 0,
+    specialDefense: 0,
+    speed: 0,
+  },
+};
+
 interface PokemonThemeContextType {
   types: string[];
   setTypes: (types: string[]) => void;
-  pokemon: PokemonInfoData | null;
-  setPokemon: (pokemon: PokemonInfoData | null) => void;
+  pokemon: PokemonInfoData;
+  setPokemon: (pokemon: PokemonInfoData) => void;
 }
 
-const PokemonThemeContext = createContext<PokemonThemeContextType | undefined>(
-  undefined
+const DEFAULT_POKEMON_THEME_CONTEXT: PokemonThemeContextType = {
+  types: [],
+  setTypes: () => {},
+  pokemon: EMPTY_POKEMON_INFO,
+  setPokemon: () => {},
+};
+
+const PokemonThemeContext = createContext<PokemonThemeContextType>(
+  DEFAULT_POKEMON_THEME_CONTEXT
 );
+
+interface PokemonThemeProviderProps {
+  children: React.ReactNode;
+  initialTypes: string[];
+  initialPokemon: PokemonInfoData;
+}
 
 export function PokemonThemeProvider({
   children,
-  initialTypes = [],
-  initialPokemon = null,
-}: {
-  children: React.ReactNode;
-  initialTypes?: string[];
-  initialPokemon?: PokemonInfoData | null;
-}) {
+  initialTypes,
+  initialPokemon,
+}: PokemonThemeProviderProps) {
   const [types, setTypes] = useState<string[]>(initialTypes);
-  const [pokemon, setPokemon] = useState<PokemonInfoData | null>(initialPokemon);
+  const [pokemon, setPokemon] = useState<PokemonInfoData>(initialPokemon);
 
   return (
     <PokemonThemeContext.Provider
@@ -52,12 +78,6 @@ export function PokemonThemeProvider({
   );
 }
 
-export function usePokemonTheme() {
-  const context = useContext(PokemonThemeContext);
-  if (!context) {
-    throw new Error(
-      "usePokemonTheme deve ser usado dentro de um PokemonThemeProvider"
-    );
-  }
-  return context;
+export function usePokemonTheme(): PokemonThemeContextType {
+  return useContext(PokemonThemeContext);
 }

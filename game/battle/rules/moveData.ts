@@ -71,127 +71,85 @@ export const INFERRED_STATUS_MOVES: Record<string, StatusMoveEffect> = {
 };
 
 export const INFERRED_SELF_STAT_MOVES: Record<string, StatChangeEntry[]> = {
-    // Ataque (+1 / +2)
-    "swords-dance": [{ stat: "attack", stages: 2 }],
-    howl: [{ stat: "attack", stages: 1 }],
-    meditate: [{ stat: "attack", stages: 1 }],
-    sharpen: [{ stat: "attack", stages: 1 }],
-    "belly-drum": [{ stat: "attack", stages: 6 }],
+    "swords-dance": [{ stat: "attack", stages: 2, chance: 0 }],
+    howl: [{ stat: "attack", stages: 1, chance: 0 }],
+    meditate: [{ stat: "attack", stages: 1, chance: 0 }],
+    sharpen: [{ stat: "attack", stages: 1, chance: 0 }],
+    "belly-drum": [{ stat: "attack", stages: 6, chance: 0 }],
 
-    // Defesa (+1 / +2)
-    "iron-defense": [{ stat: "defense", stages: 2 }],
-    "acid-armor": [{ stat: "defense", stages: 2 }],
-    barrier: [{ stat: "defense", stages: 2 }],
-    harden: [{ stat: "defense", stages: 1 }],
-    withdraw: [{ stat: "defense", stages: 1 }],
-    "defense-curl": [{ stat: "defense", stages: 1 }],
+    "iron-defense": [{ stat: "defense", stages: 2, chance: 0 }],
+    "acid-armor": [{ stat: "defense", stages: 2, chance: 0 }],
+    barrier: [{ stat: "defense", stages: 2, chance: 0 }],
+    harden: [{ stat: "defense", stages: 1, chance: 0 }],
+    withdraw: [{ stat: "defense", stages: 1, chance: 0 }],
+    "defense-curl": [{ stat: "defense", stages: 1, chance: 0 }],
 
-    // Ataque Especial (+2 / +3)
-    "nasty-plot": [{ stat: "specialAttack", stages: 2 }],
-    "tail-glow": [{ stat: "specialAttack", stages: 3 }],
+    "nasty-plot": [{ stat: "specialAttack", stages: 2, chance: 0 }],
+    "tail-glow": [{ stat: "specialAttack", stages: 3, chance: 0 }],
 
-    // Defesa Especial (+1 / +2)
-    amnesia: [{ stat: "specialDefense", stages: 2 }],
-    charge: [{ stat: "specialDefense", stages: 1 }],
+    amnesia: [{ stat: "specialDefense", stages: 2, chance: 0 }],
+    charge: [{ stat: "specialDefense", stages: 1, chance: 0 }],
 
-    // Velocidade (+2)
-    agility: [{ stat: "speed", stages: 2 }],
-    "rock-polish": [{ stat: "speed", stages: 2 }],
-    autotomize: [{ stat: "speed", stages: 2 }],
+    agility: [{ stat: "speed", stages: 2, chance: 0 }],
+    "rock-polish": [{ stat: "speed", stages: 2, chance: 0 }],
+    autotomize: [{ stat: "speed", stages: 2, chance: 0 }],
 
-    // Múltiplos stats (setup misto)
     "dragon-dance": [
-        { stat: "attack", stages: 1 },
-        { stat: "speed", stages: 1 },
+        { stat: "attack", stages: 1, chance: 0 },
+        { stat: "speed", stages: 1, chance: 0 },
     ],
     "bulk-up": [
-        { stat: "attack", stages: 1 },
-        { stat: "defense", stages: 1 },
+        { stat: "attack", stages: 1, chance: 0 },
+        { stat: "defense", stages: 1, chance: 0 },
     ],
     "calm-mind": [
-        { stat: "specialAttack", stages: 1 },
-        { stat: "specialDefense", stages: 1 },
+        { stat: "specialAttack", stages: 1, chance: 0 },
+        { stat: "specialDefense", stages: 1, chance: 0 },
     ],
     growth: [
-        { stat: "attack", stages: 1 },
-        { stat: "specialAttack", stages: 1 },
+        { stat: "attack", stages: 1, chance: 0 },
+        { stat: "specialAttack", stages: 1, chance: 0 },
     ],
     "work-up": [
-        { stat: "attack", stages: 1 },
-        { stat: "specialAttack", stages: 1 },
+        { stat: "attack", stages: 1, chance: 0 },
+        { stat: "specialAttack", stages: 1, chance: 0 },
     ],
     "cosmic-power": [
-        { stat: "defense", stages: 1 },
-        { stat: "specialDefense", stages: 1 },
+        { stat: "defense", stages: 1, chance: 0 },
+        { stat: "specialDefense", stages: 1, chance: 0 },
     ],
     "defend-order": [
-        { stat: "defense", stages: 1 },
-        { stat: "specialDefense", stages: 1 },
+        { stat: "defense", stages: 1, chance: 0 },
+        { stat: "specialDefense", stages: 1, chance: 0 },
     ],
     coil: [
-        { stat: "attack", stages: 1 },
-        { stat: "defense", stages: 1 },
+        { stat: "attack", stages: 1, chance: 0 },
+        { stat: "defense", stages: 1, chance: 0 },
     ],
     "quiver-dance": [
-        { stat: "specialAttack", stages: 1 },
-        { stat: "specialDefense", stages: 1 },
-        { stat: "speed", stages: 1 },
+        { stat: "specialAttack", stages: 1, chance: 0 },
+        { stat: "specialDefense", stages: 1, chance: 0 },
+        { stat: "speed", stages: 1, chance: 0 },
     ],
     "shift-gear": [
-        { stat: "attack", stages: 1 },
-        { stat: "speed", stages: 2 },
+        { stat: "attack", stages: 1, chance: 0 },
+        { stat: "speed", stages: 2, chance: 0 },
     ],
     "shell-smash": [
-        { stat: "attack", stages: 2 },
-        { stat: "specialAttack", stages: 2 },
-        { stat: "speed", stages: 2 },
-        { stat: "defense", stages: -1 },
-        { stat: "specialDefense", stages: -1 },
+        { stat: "attack", stages: 2, chance: 0 },
+        { stat: "specialAttack", stages: 2, chance: 0 },
+        { stat: "speed", stages: 2, chance: 0 },
+        { stat: "defense", stages: -1, chance: 0 },
+        { stat: "specialDefense", stages: -1, chance: 0 },
     ],
 
-    // Golpes de dano com boost no próprio usuário
-    "power-up-punch": [
-        { 
-            stat: "attack", 
-            stages: 1, 
-            chance: 100 
-        }],
-    "flame-charge": [
-        { 
-            stat: "speed", 
-            stages: 1, 
-            chance: 100 
-        }],
-    "trailblaze": [
-        { 
-            stat: "speed", 
-            stages: 1, 
-            chance: 100 
-        }],
-    "charge-beam": [
-        { 
-            stat: "specialAttack", 
-            stages: 1, 
-            chance: 70 
-        }],
-    "metal-claw": [
-        { 
-            stat: "attack", 
-            stages: 1, 
-            chance: 10 
-        }],
-    "meteor-mash": [
-        { 
-            stat: "attack", 
-            stages: 1, 
-            chance: 20 
-        }],
-    "steel-wing": [
-        { 
-            stat: "defense", 
-            stages: 1, 
-            chance: 10 
-        }],
+    "power-up-punch": [{ stat: "attack", stages: 1, chance: 100 }],
+    "flame-charge": [{ stat: "speed", stages: 1, chance: 100 }],
+    trailblaze: [{ stat: "speed", stages: 1, chance: 100 }],
+    "charge-beam": [{ stat: "specialAttack", stages: 1, chance: 70 }],
+    "metal-claw": [{ stat: "attack", stages: 1, chance: 10 }],
+    "meteor-mash": [{ stat: "attack", stages: 1, chance: 20 }],
+    "steel-wing": [{ stat: "defense", stages: 1, chance: 10 }],
     "ancient-power": [
         { stat: "attack", stages: 1, chance: 10 },
         { stat: "defense", stages: 1, chance: 10 },
@@ -207,55 +165,19 @@ export const INFERRED_SELF_STAT_MOVES: Record<string, StatChangeEntry[]> = {
         { stat: "speed", stages: 1, chance: 10 },
     ],
     "silver-wind": [
-        { 
-            stat: "attack", 
-            stages: 1, 
-            chance: 10 
-        },
-        { 
-            stat: "defense", 
-            stages: 1, 
-            chance: 10 
-        },
-        { 
-            stat: "specialAttack", 
-            stages: 1, 
-            chance: 10 
-        },
-        { 
-            stat: "specialDefense", 
-            stages: 1, 
-            chance: 10 
-        },
-        { 
-            stat: "speed", 
-            stages: 1, 
-            chance: 10 
-        },
+        { stat: "attack", stages: 1, chance: 10 },
+        { stat: "defense", stages: 1, chance: 10 },
+        { stat: "specialAttack", stages: 1, chance: 10 },
+        { stat: "specialDefense", stages: 1, chance: 10 },
+        { stat: "speed", stages: 1, chance: 10 },
     ],
     "close-combat": [
-        { 
-            stat: "defense", 
-            stages: -1, 
-            chance: 100 
-        },
-        { 
-            stat: "specialDefense", 
-            stages: -1, 
-            chance: 100 
-        },
+        { stat: "defense", stages: -1, chance: 100 },
+        { stat: "specialDefense", stages: -1, chance: 100 },
     ],
     superpower: [
-        { 
-            stat: "attack", 
-            stages: -1, 
-            chance: 100 
-        },
-        { 
-            stat: "defense", 
-            stages: -1, 
-            chance: 100 
-        },
+        { stat: "attack", stages: -1, chance: 100 },
+        { stat: "defense", stages: -1, chance: 100 },
     ],
     overheat: [{ stat: "specialAttack", stages: -2, chance: 100 }],
     "draco-meteor": [{ stat: "specialAttack", stages: -2, chance: 100 }],
@@ -263,137 +185,49 @@ export const INFERRED_SELF_STAT_MOVES: Record<string, StatChangeEntry[]> = {
 };
 
 export const INFERRED_ENEMY_STAT_MOVES: Record<string, StatChangeEntry[]> = {
-    // Ataque do inimigo (-1 / -2)
-    growl: [{ 
-        stat: "attack", 
-        stages: -1 
-    }],
-    "play-nice": [{ 
-        stat: "attack", 
-        stages: -1 
-    }],
-    "baby-doll-eyes": [{ 
-        stat: "attack", 
-        stages: -1 
-    }],
-    charm: [{ 
-        stat: "attack", 
-        stages: -2 
-    }],
-    "feather-dance": [{ 
-        stat: "attack", 
-        stages: -2 
-    }],
+    growl: [{ stat: "attack", stages: -1, chance: 0 }],
+    "play-nice": [{ stat: "attack", stages: -1, chance: 0 }],
+    "baby-doll-eyes": [{ stat: "attack", stages: -1, chance: 0 }],
+    charm: [{ stat: "attack", stages: -2, chance: 0 }],
+    "feather-dance": [{ stat: "attack", stages: -2, chance: 0 }],
 
-    // Defesa do inimigo (-1 / -2)
-    leer: [{ 
-        stat: "defense", 
-        stages: -1 
-    }],
-    "tail-whip": [{ 
-        stat: "defense", 
-        stages: -1 
-    }],
-    screech: [{ 
-        stat: "defense", 
-        stages: -2 
-    }],
+    leer: [{ stat: "defense", stages: -1, chance: 0 }],
+    "tail-whip": [{ stat: "defense", stages: -1, chance: 0 }],
+    screech: [{ stat: "defense", stages: -2, chance: 0 }],
 
-    // Ataque Especial do inimigo (-1 / -2)
-    confide: [{ 
-        stat: "specialAttack", 
-        stages: -1 
-    }],
-    "eerie-impulse": [{ 
-        stat: "specialAttack", 
-        stages: -2 
-    }],
-    captivate: [{ 
-        stat: "specialAttack", 
-        stages: -2 
-    }],
+    confide: [{ stat: "specialAttack", stages: -1, chance: 0 }],
+    "eerie-impulse": [{ stat: "specialAttack", stages: -2, chance: 0 }],
+    captivate: [{ stat: "specialAttack", stages: -2, chance: 0 }],
 
-    // Defesa Especial do inimigo (-2)
-    "fake-tears": [{ 
-        stat: "specialDefense", 
-        stages: -2 
-    }],
-    "metal-sound": [{ 
-        stat: "specialDefense", 
-        stages: -2 
-    }],
+    "fake-tears": [{ stat: "specialDefense", stages: -2, chance: 0 }],
+    "metal-sound": [{ stat: "specialDefense", stages: -2, chance: 0 }],
 
-    // Velocidade do inimigo (-1 / -2)
-    "string-shot": [{ 
-        stat: "speed", 
-        stages: -2 
-    }],
-    "scary-face": [{ 
-        stat: "speed", 
-        stages: -2 
-    }],
-    "cotton-spore": [{ 
-        stat: "speed", 
-        stages: -2 
-    }],
+    "string-shot": [{ stat: "speed", stages: -2, chance: 0 }],
+    "scary-face": [{ stat: "speed", stages: -2, chance: 0 }],
+    "cotton-spore": [{ stat: "speed", stages: -2, chance: 0 }],
 
-    // Múltiplos stats do inimigo
     tickle: [
-        { 
-            stat: "attack", 
-            stages: -1 
-        },
-        { 
-            stat: "defense", 
-            stages: -1 
-        },
+        { stat: "attack", stages: -1, chance: 0 },
+        { stat: "defense", stages: -1, chance: 0 },
     ],
     "noble-roar": [
-        { 
-            stat: "attack", 
-            stages: -1 
-        },
-        { 
-            stat: "specialAttack", 
-            stages: -1 
-        },
+        { stat: "attack", stages: -1, chance: 0 },
+        { stat: "specialAttack", stages: -1, chance: 0 },
     ],
     "tearful-look": [
-        { 
-            stat: "attack", 
-            stages: -1 
-        },
-        { 
-            stat: "specialAttack", 
-            stages: -1 
-        },
+        { stat: "attack", stages: -1, chance: 0 },
+        { stat: "specialAttack", stages: -1, chance: 0 },
     ],
     "venom-drench": [
-        { 
-            stat: "attack", 
-            stages: -1 
-        },
-        { 
-            stat: "specialAttack", 
-            stages: -1 
-        },
-        { 
-            stat: "speed", 
-            stages: -1 
-        },
+        { stat: "attack", stages: -1, chance: 0 },
+        { stat: "specialAttack", stages: -1, chance: 0 },
+        { stat: "speed", stages: -1, chance: 0 },
     ],
     memento: [
-        { 
-            stat: "attack", 
-            stages: -2 
-        },
-        { 
-            stat: "specialAttack", 
-            stages: -2 
-        },
+        { stat: "attack", stages: -2, chance: 0 },
+        { stat: "specialAttack", stages: -2, chance: 0 },
     ],
 
-    // Golpes de dano com debuff no inimigo
     "icy-wind": [{ stat: "speed", stages: -1, chance: 100 }],
     electroweb: [{ stat: "speed", stages: -1, chance: 100 }],
     bulldoze: [{ stat: "speed", stages: -1, chance: 100 }],
@@ -406,7 +240,7 @@ export const INFERRED_ENEMY_STAT_MOVES: Record<string, StatChangeEntry[]> = {
     snarl: [{ stat: "specialAttack", stages: -1, chance: 100 }],
     "struggle-bug": [{ stat: "specialAttack", stages: -1, chance: 100 }],
     "spirit-break": [{ stat: "specialAttack", stages: -1, chance: 100 }],
-    "moonblast": [{ stat: "specialAttack", stages: -1, chance: 30 }],
+    moonblast: [{ stat: "specialAttack", stages: -1, chance: 30 }],
     crunch: [{ stat: "defense", stages: -1, chance: 20 }],
     "iron-tail": [{ stat: "defense", stages: -1, chance: 30 }],
     "rock-smash": [{ stat: "defense", stages: -1, chance: 50 }],
@@ -420,4 +254,3 @@ export const INFERRED_ENEMY_STAT_MOVES: Record<string, StatChangeEntry[]> = {
     "acid-spray": [{ stat: "specialDefense", stages: -2, chance: 100 }],
     acid: [{ stat: "specialDefense", stages: -1, chance: 10 }],
 };
-

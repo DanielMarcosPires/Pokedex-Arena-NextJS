@@ -7,7 +7,7 @@ export interface TurnQueueCallbacks {
     isBlocked: () => boolean;
     onQueueEmpty: () => void;
     onTurnEndedAfterSwitch: () => void;
-    onAfterStepExecuted?: () => void;
+    onAfterStepExecuted: () => void;
 }
 
 export class TurnQueue {

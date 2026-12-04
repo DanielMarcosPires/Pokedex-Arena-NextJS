@@ -6,7 +6,7 @@ export type BattlePerspectiveRole = "owner" | "guest";
 
 export interface BattlefieldContextValue {
     perspective: BattlePerspectiveRole;
-    isSwitching?: boolean;
+    isSwitching: boolean;
 }
 
 const BattlefieldContext = createContext<BattlefieldContextValue>({

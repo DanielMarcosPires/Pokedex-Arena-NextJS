@@ -1,35 +1,65 @@
-'use client'
+"use client";
 
-import { ComponentProps, useEffect, useState } from "react"
+import { ComponentProps, useEffect, useState } from "react";
 import Menu from "../Menu/Modal";
 import { BiMenu } from "react-icons/bi";
 
-export default function Nav({ children, ...props }: ComponentProps<'nav'>) {
+function readViewportWidth(): number {
+    if (typeof window === "undefined") {
+        return 0;
+    }
+    const innerWidth = window.innerWidth;
+    return typeof innerWidth === "number" && Number.isFinite(innerWidth)
+        ? innerWidth
+        : 0;
+}
+
+export default function Nav({ children, ...props }: ComponentProps<"nav">) {
     const [width, setWidth] = useState<number>(0);
-    const [isOpen, setIsOpen] = useState(false)
+    const [isOpen, setIsOpen] = useState<boolean>(false);
 
     useEffect(() => {
-        window.addEventListener('resize', () => setWidth(window.innerWidth));
-        setWidth(window.innerWidth)
-    }, [])
+        const handleResize = () => {
+            setWidth(readViewportWidth());
+        };
+
+        handleResize();
+        window.addEventListener("resize", handleResize);
+
+        return () => {
+            window.removeEventListener("resize", handleResize);
+        };
+    }, []);
 
     if (425 < width) {
-        return (
-            <nav {...props}>{children}</nav>
-        )
+        return <nav {...props}>{children}</nav>;
     }
 
     return (
         <>
-            <button onClick={() => setIsOpen(!isOpen)}>
+            <button
+                type="button"
+                onClick={() => {
+                    setIsOpen(!isOpen);
+                }}
+            >
                 <BiMenu size={45} />
             </button>
+
             {isOpen && (
-                <Menu onClick={() => setIsOpen(!isOpen)}>
+                <Menu
+                    type=""
+                    secondType=""
+                    onClick={() => {
+                        setIsOpen(false);
+                    }}
+                    onClose={() => {
+                        setIsOpen(false);
+                    }}
+                >
                     {children}
                 </Menu>
-            )
-            }
+            )}
         </>
-    )
+    );
 }

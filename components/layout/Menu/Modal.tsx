@@ -6,9 +6,9 @@ import { ComponentProps, CSSProperties, useEffect } from "react";
 import { CgClose } from "react-icons/cg";
 
 interface MenuProps extends ComponentProps<"div"> {
-    type?: string;
-    secondType?: string;
-    onClose?: () => void;
+    type: string;
+    secondType: string;
+    onClose: () => void;
 }
 
 export default function Menu({

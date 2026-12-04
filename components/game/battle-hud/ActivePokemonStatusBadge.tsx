@@ -1,19 +1,15 @@
 "use client";
 
-export type ActiveStatusCondition =
-    | "poison"
-    | "bad-poison"
-    | "sleep"
-    | "none"
-    | null
-    | undefined;
+export type ActiveStatusCondition = "poison" | "bad-poison" | "sleep" | "none";
 
 export function ActivePokemonStatusBadge({
-    status,
+    status = "none",
 }: {
     status: ActiveStatusCondition;
 }) {
-    if (!status || status === "none") return null;
+    if (status === "none") {
+        return <></>;
+    }
 
     if (status === "poison" || status === "bad-poison") {
         const isToxic = status === "bad-poison";
@@ -38,5 +34,5 @@ export function ActivePokemonStatusBadge({
         );
     }
 
-    return null;
+    return <></>;
 }

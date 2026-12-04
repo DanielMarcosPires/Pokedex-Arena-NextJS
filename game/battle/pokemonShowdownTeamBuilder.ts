@@ -9,6 +9,16 @@ import {
 
 const DEFAULT_EVS = { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
 const DEFAULT_IVS = { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 };
+const MAX_MOVES_PER_SET = 4;
+
+function toDexId(value?: string): string {
+    return (value || "")
+        .trim()
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "");
+}
 
 export function resolveBattleFormatId(ruleset: BattleRuleset): string {
     const formatId = `gen${ruleset.generation}${
@@ -40,7 +50,9 @@ export function validatePartyCounts(
 }
 
 export function normalizeBattleLevel(level?: number): number {
-    return Math.max(1, Math.min(100, Math.floor(level ?? 50)));
+    const safeLevel =
+        typeof level === "number" && Number.isFinite(level) ? Math.floor(level) : 50;
+    return Math.max(1, Math.min(100, safeLevel));
 }
 
 export async function toPokemonSet(
@@ -56,41 +68,23 @@ export async function toPokemonSet(
         );
     }
 
-    const moves = combatant.moves.map((move) => {
-        const id = toMoveId(move.name);
-        const data = dex.moves.get(id);
-        if (!data.exists || data.gen > generation) {
-            throw new Error(
-                `O golpe "${move.name}" de ${combatant.name} não está disponível na geração ${generation}.`
-            );
-        }
-        return id;
-    });
-
-    const learnableMoves = await filterLearnableMovesForGeneration(
-        generation,
-        species,
-        combatant.moves.map((move) => ({
-            id: toMoveId(move.name),
-            name: move.name,
-        }))
-    );
-
-    const legalMoveIds = new Set(learnableMoves.map((move) => toMoveId(move.id)));
-    const illegalMoves = moves.filter((moveId) => !legalMoveIds.has(moveId));
-    if (illegalMoves.length > 0) {
-        throw new Error(
-            `${combatant.name} tem golpes que não pode aprender na geração ${generation}: ${illegalMoves.join(", ")}.`
-        );
-    }
-
-    if (moves.length === 0) {
+    if (combatant.moves.length === 0) {
         throw new Error(`${combatant.name} precisa ter ao menos um golpe configurado.`);
     }
 
-    const abilityData = combatant.ability ? dex.abilities.get(combatant.ability) : undefined;
-    const itemData = combatant.item ? dex.items.get(combatant.item) : undefined;
+    if (combatant.moves.length > MAX_MOVES_PER_SET) {
+        throw new Error(
+            `${combatant.name} não pode ter mais de ${MAX_MOVES_PER_SET} golpes configurados.`
+        );
+    }
 
+    const moves = combatant.moves.map((move) => toMoveId(move.id || move.name));
+
+    const abilityId = toDexId(combatant.ability);
+    const itemId = toDexId(combatant.item);
+    const abilityData = abilityId ? dex.abilities.get(abilityId) : undefined;
+    const itemData = itemId ? dex.items.get(itemId) : undefined;
+    console.log(moves)
     return {
         name: combatant.name,
         species,
@@ -103,28 +97,30 @@ export async function toPokemonSet(
                 ? itemData.name
                 : "",
         moves,
-        level: defaultLevel,
+        level: normalizeBattleLevel(defaultLevel),
         nature: combatant.nature ?? "Serious",
         gender: "",
         evs: { ...DEFAULT_EVS, ...combatant.evs },
         ivs: { ...DEFAULT_IVS, ...combatant.ivs },
     };
 }
-
 export function buildStartCommand(
     formatId: string,
     playerTeam: PokemonSet[],
     enemyTeam: PokemonSet[],
-    names?: { player?: string; enemy?: string }
+    names: { player?: string; enemy?: string }
 ): string {
+    const playerName = names?.player?.trim() || "Jogador";
+    const enemyName = names?.enemy?.trim() || "Oponente";
+
     return [
         `>start ${JSON.stringify({ formatid: formatId })}`,
         `>player p1 ${JSON.stringify({
-            name: names?.player ?? "Jogador",
+            name: playerName,
             team: playerTeam,
         })}`,
         `>player p2 ${JSON.stringify({
-            name: names?.enemy ?? "Oponente",
+            name: enemyName,
             team: enemyTeam,
         })}`,
     ].join("\n");

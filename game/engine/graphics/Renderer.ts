@@ -1,18 +1,18 @@
 export interface DrawImageOptions {
   x: number;
   y: number;
-  width?: number;
-  height?: number;
-  flipX?: boolean;
-  alpha?: number;
-  centered?: boolean;
+  width: number;
+  height: number;
+  flipX: boolean;
+  alpha: number;
+  centered: boolean;
 }
 
 export interface CameraState {
   x: number;
   y: number;
-  shakeX?: number;
-  shakeY?: number;
+  shakeX: number;
+  shakeY: number;
 }
 
 export class Renderer {
@@ -72,8 +72,8 @@ export class Renderer {
     y: number,
     width: number,
     height: number,
-    fillColor?: string,
-    strokeColor?: string,
+    fillColor: string,
+    strokeColor: string,
     lineWidth = 1
   ): void {
     this.ctx.save();
@@ -96,11 +96,11 @@ export class Renderer {
     text: string,
     x: number,
     y: number,
-    options?: {
-      color?: string;
-      font?: string;
-      align?: CanvasTextAlign;
-      baseline?: CanvasTextBaseline;
+    options: {
+      color: string;
+      font: string;
+      align: CanvasTextAlign;
+      baseline: CanvasTextBaseline;
     }
   ): void {
     this.ctx.save();

@@ -9,11 +9,17 @@ export function hasAlivePokemon(party: BattleCombatant[]): boolean {
     return party.some((p) => p.currentHp > 0);
 }
 
-export function findNextAliveIndex(party: BattleCombatant[], startAfter = -1): number {
+export function findNextAliveIndex(
+    party: BattleCombatant[],
+    startAfter = -1
+): number {
     if (party.length === 0) return -1;
+    const baseIndex =
+        startAfter < -1 ? -1 : Math.min(startAfter, party.length - 1);
+
     for (let offset = 1; offset <= party.length; offset++) {
-        const idx = (startAfter + offset) % party.length;
-        if (party[idx].currentHp > 0) return idx;
+        const idx = (baseIndex + offset) % party.length;
+        if (party[idx]!.currentHp > 0) return idx;
     }
     return -1;
 }
@@ -25,13 +31,15 @@ export function toPartySummary(
     const activeIndexes = new Set(
         Array.isArray(activeIndex) ? activeIndex : [activeIndex]
     );
+
     return party.map((p, index) => {
-        const fainted = p.currentHp <= 0;
+        const currentHp = Math.max(0, p.currentHp);
+        const fainted = currentHp <= 0;
         return {
             index,
             name: p.name,
             spriteUrl: p.spriteUrl,
-            currentHp: p.currentHp,
+            currentHp,
             maxHp: p.maxHp,
             status: p.status,
             fainted,
@@ -54,7 +62,7 @@ export function resolveFaintOutcome(
             return {
                 kind: "enemy-switch",
                 nextIndex: nextIdx,
-                message: `${activeEnemy.name} inimigo desmaiou! Oponente enviou ${enemyParty[nextIdx].name}!`,
+                message: `${activeEnemy.name} inimigo desmaiou! Próximo: ${enemyParty[nextIdx]!.name}!`,
             };
         }
         return {

@@ -27,12 +27,12 @@ export interface BattleStageParticipants {
 }
 
 export interface BattleStageControls {
-    locked?: boolean;
+    locked: boolean;
     onSelectMove: (index: number) => void;
     onSelectTarget: (index: number) => void;
     onRequestSwitch: () => void;
-    onSelectSwitch?: (partyIndex: number) => void;
-    onCancelSwitch?: () => void;
+    onSelectSwitch: (partyIndex: number) => void;
+    onCancelSwitch: () => void;
 }
 
 export interface BattleStageViewProps {
@@ -41,6 +41,62 @@ export interface BattleStageViewProps {
     participants: BattleStageParticipants;
     controls: BattleStageControls;
 }
+
+export const EMPTY_COMBATANT = {
+    hp: 0,
+    id: "",
+    name: "",
+    species: "",
+    level: 0,
+    ability: "",
+    item: "",
+    nature: "",
+    evs: { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 },
+    ivs: { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 },
+    types: [],
+    spriteUrl: "",
+    maxHp: 0,
+    currentHp: 0,
+    attack: 0,
+    defense: 0,
+    specialAttack: 0,
+    specialDefense: 0,
+    speed: 0,
+    moves: [],
+    status: "none",
+    sleepTurns: 0,
+    toxicTurns: 0,
+    baseStats: {
+        attack: 0,
+        defense: 0,
+        specialAttack: 0,
+        specialDefense: 0,
+        speed: 0,
+    },
+    statStages: {
+        attack: 0,
+        defense: 0,
+        specialAttack: 0,
+        specialDefense: 0,
+        speed: 0,
+    },
+} as BattleCombatant;
+
+const EMPTY_MOVE_EFFECT: BattleRenderState["activeMoveEffect"] = {
+    moveName: "",
+    moveType: "normal",
+    moveCategory: "physical",
+    boostStat: "attack",
+    from: { x: 0, y: 0 },
+    to: { x: 0, y: 0 },
+    elapsed: 0,
+    duration: 0,
+};
+
+type VisualTimers = Pick<
+    BattleRenderState,
+    "shake" | "attackTimer" | "activeMoveEffect" | "introTimer" | "victoryElapsed"
+>;
 
 function isInside(
     x: number,
@@ -55,59 +111,69 @@ function isInside(
     );
 }
 
-type VisualTimers = Pick<
-    BattleRenderState,
-    "shake" | "attackTimer" | "activeMoveEffect" | "introTimer" | "victoryElapsed"
->;
-
 function cloneVisualTimers(state: BattleRenderState): VisualTimers {
+    const effect = state.activeMoveEffect;
     return {
         shake: {
-            player: [...state.shake.player],
-            enemy: [...state.shake.enemy],
+            player: [state.shake.player[0], state.shake.player[1]],
+            enemy: [state.shake.enemy[0], state.shake.enemy[1]],
         },
         attackTimer: {
-            player: [...state.attackTimer.player],
-            enemy: [...state.attackTimer.enemy],
+            player: [state.attackTimer.player[0], state.attackTimer.player[1]],
+            enemy: [state.attackTimer.enemy[0], state.attackTimer.enemy[1]],
         },
-        activeMoveEffect: state.activeMoveEffect
-            ? {
-                  ...state.activeMoveEffect,
-                  from: { ...state.activeMoveEffect.from },
-                  to: { ...state.activeMoveEffect.to },
-              }
-            : null,
-        introTimer: state.introTimer ?? 0,
-        victoryElapsed: state.victoryElapsed ?? 0,
+        activeMoveEffect: {
+            moveName: effect.moveName,
+            moveType: effect.moveType,
+            moveCategory: effect.moveCategory,
+            boostStat: effect.boostStat,
+            from: { x: effect.from.x, y: effect.from.y },
+            to: { x: effect.to.x, y: effect.to.y },
+            elapsed: effect.elapsed,
+            duration: effect.duration,
+        },
+        introTimer: state.introTimer > 0 ? state.introTimer : 0,
+        victoryElapsed: state.victoryElapsed > 0 ? state.victoryElapsed : 0,
     };
 }
 
 function stepVisualTimers(timers: VisualTimers, delta: number): void {
     const stepSide = (side: BattleSide) => {
-        timers.shake[side] = timers.shake[side].map((t) =>
-            Math.max(0, t - delta)
-        ) as [number, number];
-        timers.attackTimer[side] = timers.attackTimer[side].map((t) =>
-            Math.max(0, t - delta)
-        ) as [number, number];
+        timers.shake[side] = [
+            Math.max(0, timers.shake[side][0] - delta),
+            Math.max(0, timers.shake[side][1] - delta),
+        ];
+        timers.attackTimer[side] = [
+            Math.max(0, timers.attackTimer[side][0] - delta),
+            Math.max(0, timers.attackTimer[side][1] - delta),
+        ];
     };
     stepSide("player");
     stepSide("enemy");
 
-    if (timers.activeMoveEffect) {
+    if (timers.activeMoveEffect.duration > 0) {
         const nextElapsed = timers.activeMoveEffect.elapsed + delta;
         if (nextElapsed >= timers.activeMoveEffect.duration) {
-            timers.activeMoveEffect = null;
+            timers.activeMoveEffect = {
+                ...EMPTY_MOVE_EFFECT,
+                from: { x: 0, y: 0 },
+                to: { x: 0, y: 0 },
+            };
         } else {
             timers.activeMoveEffect.elapsed = nextElapsed;
         }
     }
 
-    timers.introTimer = Math.max(0, (timers.introTimer ?? 0) - delta);
+    timers.introTimer = Math.max(0, timers.introTimer - delta);
 }
 
 function buildSpriteEntries(participants: BattleStageParticipants) {
     const { ownParty, enemyParty } = participants;
+    const firstOwn = ownParty[0];
+    const firstEnemy = enemyParty[0];
+    const ownLeaderSrc = firstOwn ? firstOwn.spriteUrl : "";
+    const enemyLeaderSrc = firstEnemy ? toFrontSpriteUrl(firstEnemy.spriteUrl) : "";
+
     return [
         ...ownParty.map((member, index) => ({
             key: `player_${index}`,
@@ -119,25 +185,25 @@ function buildSpriteEntries(participants: BattleStageParticipants) {
             src: toFrontSpriteUrl(member.spriteUrl),
             crossOrigin: "anonymous",
         })),
-        ...(ownParty[0]?.spriteUrl
+        ...(ownLeaderSrc.trim().length > 0
             ? [
                   {
                       key: "vignette_player_leader",
-                      src: ownParty[0].spriteUrl,
+                      src: ownLeaderSrc,
                       crossOrigin: "anonymous",
                   },
               ]
             : []),
-        ...(enemyParty[0]?.spriteUrl
+        ...(enemyLeaderSrc.trim().length > 0
             ? [
                   {
                       key: "vignette_enemy_leader",
-                      src: toFrontSpriteUrl(enemyParty[0].spriteUrl),
+                      src: enemyLeaderSrc,
                       crossOrigin: "anonymous",
                   },
               ]
             : []),
-    ].filter((entry) => Boolean(entry.src));
+    ].filter((entry) => entry.src.trim().length > 0);
 }
 
 export function BattleStageView({
@@ -153,14 +219,14 @@ export function BattleStageView({
     const latestRef = useRef({ renderState, participants, controls });
 
     const [assetsReady, setAssetsReady] = useState(false);
-    const [renderError, setRenderError] = useState<string | null>(null);
+    const [renderError, setRenderError] = useState("");
 
     latestRef.current = { renderState, participants, controls };
 
     const spriteSignature = useMemo(() => {
-        const ownUrls = participants.ownParty.map((m) => m.spriteUrl ?? "").join("|");
+        const ownUrls = participants.ownParty.map((m) => m.spriteUrl).join("|");
         const enemyUrls = participants.enemyParty
-            .map((m) => toFrontSpriteUrl(m.spriteUrl) ?? "")
+            .map((m) => toFrontSpriteUrl(m.spriteUrl))
             .join("|");
         return `${ownUrls}##${enemyUrls}`;
     }, [participants.ownParty, participants.enemyParty]);
@@ -187,7 +253,7 @@ export function BattleStageView({
         assetsRef.current = assets;
 
         setAssetsReady(false);
-        setRenderError(null);
+        setRenderError("");
 
         void assets
             .loadImages(spriteEntries)
@@ -196,9 +262,11 @@ export function BattleStageView({
             })
             .catch((error: unknown) => {
                 if (!cancelled) {
+                    const message =
+                        error instanceof Error ? error.message.trim() : "";
                     setRenderError(
-                        error instanceof Error
-                            ? error.message
+                        message.length > 0
+                            ? message
                             : "Não foi possível carregar os sprites da batalha."
                     );
                 }
@@ -226,11 +294,11 @@ export function BattleStageView({
         }
 
         let frameId = 0;
-        let previousTime: number | null = null;
+        let previousTime = -1;
 
         const renderFrame = (time: number) => {
             const delta =
-                previousTime === null
+                previousTime < 0
                     ? 0
                     : Math.min(Math.max(0, (time - previousTime) / 1000), 0.1);
             previousTime = time;
@@ -240,36 +308,57 @@ export function BattleStageView({
             const timers = timersRef.current;
 
             stepVisualTimers(timers, delta);
-            if (currentState.phase === "finished" && currentState.winnerSide) {
-                timers.victoryElapsed = (timers.victoryElapsed ?? 0) + delta;
+            const hasDecisiveWinner =
+                currentState.winnerSide === "player" ||
+                currentState.winnerSide === "enemy";
+            if (currentState.phase === "finished" && hasDecisiveWinner) {
+                timers.victoryElapsed =
+                    (timers.victoryElapsed > 0 ? timers.victoryElapsed : 0) + delta;
             }
 
             const frameState: BattleRenderState = { ...currentState, ...timers };
-            renderBattleScene(context, engine, assets, frameState);
+            renderBattleScene(
+                context,
+                engine,
+                assets,
+                frameState,
+                frameState.playerPokeballs,
+                frameState.enemyPokeballs
+            );
 
-            if (frameState.introTimer && frameState.introTimer > 0) {
+            if (frameState.introTimer > 0) {
+                const firstOwn = currentParticipants.ownParty[0];
+                const firstEnemy = currentParticipants.enemyParty[0];
                 renderBattleVignette(context, assets, {
                     width: frameState.width,
                     height: frameState.height,
                     elapsed: INTRO_VIGNETTE_DURATION - frameState.introTimer,
                     duration: INTRO_VIGNETTE_DURATION,
-                    playerLeader: currentParticipants.ownParty[0],
-                    enemyLeader: currentParticipants.enemyParty[0],
+                    playerLeader: firstOwn ? firstOwn : EMPTY_COMBATANT,
+                    enemyLeader: firstEnemy ? firstEnemy : EMPTY_COMBATANT,
                     playerLabel: currentParticipants.ownName,
                     enemyLabel: currentParticipants.enemyName,
                 });
             }
 
-            if (frameState.phase === "finished" && frameState.winnerSide) {
-                const playerWon = frameState.winnerSide === "player";
+            if (
+                frameState.phase === "finished" &&
+                (frameState.winnerSide === "player" ||
+                    frameState.winnerSide === "enemy")
+            ) {
+                const winnerSide = frameState.winnerSide;
+                const playerWon = winnerSide === "player";
                 renderBattleVictoryVignette(context, assets, {
                     width: frameState.width,
                     height: frameState.height,
-                    elapsed: frameState.victoryElapsed ?? 0,
+                    elapsed:
+                        frameState.victoryElapsed > 0
+                            ? frameState.victoryElapsed
+                            : 0,
                     winnerLabel: playerWon
                         ? currentParticipants.ownName
                         : currentParticipants.enemyName,
-                    winnerSide: frameState.winnerSide,
+                    winnerSide,
                     featuredPokemon: playerWon
                         ? frameState.player
                         : frameState.enemy,
@@ -297,7 +386,7 @@ export function BattleStageView({
         if (
             !assetsReady ||
             (!isSwitchingPhase && currentControls.locked) ||
-            (timersRef.current.introTimer ?? 0) > 0
+            timersRef.current.introTimer > 0
         ) {
             return;
         }
@@ -324,8 +413,8 @@ export function BattleStageView({
         const y = (event.clientY - rect.top - offsetY) / scale;
 
         if (isSwitchingPhase) {
-            const options = currentState.switchOptions ?? [];
-            const canCancel = Boolean(currentState.canCancelSwitch);
+            const options = currentState.switchOptions;
+            const canCancel = currentState.canCancelSwitch;
             const switchLayout = getBattleCanvasSwitchLayout(
                 canvas.width,
                 canvas.height,
@@ -339,24 +428,31 @@ export function BattleStageView({
             if (optionIndex >= 0) {
                 const chosen = options[optionIndex];
                 if (chosen && !chosen.disabled) {
-                    currentControls.onSelectSwitch?.(chosen.partyIndex);
+                    currentControls.onSelectSwitch(chosen.partyIndex);
                 }
                 return;
             }
 
-            if (switchLayout.cancelRect && isInside(x, y, switchLayout.cancelRect)) {
-                currentControls.onCancelSwitch?.();
+            const cancelRect = switchLayout.cancelRect;
+            if (
+                cancelRect &&
+                cancelRect.width > 0 &&
+                cancelRect.height > 0 &&
+                isInside(x, y, cancelRect)
+            ) {
+                currentControls.onCancelSwitch();
             }
             return;
         }
 
         const isTargeting = currentState.phase === "targeting";
+        const optionCount = isTargeting
+            ? currentState.targetOptions.length
+            : currentState.moves.length;
         const layout = getBattleCanvasControlLayout(
             canvas.width,
             canvas.height,
-            isTargeting
-                ? currentState.targetOptions?.length ?? 0
-                : currentState.moves?.length ?? 0,
+            optionCount,
             currentState.phase
         );
 
@@ -364,7 +460,8 @@ export function BattleStageView({
             isInside(x, y, moveRect)
         );
         if (clickedOption >= 0) {
-            if (!isTargeting && currentState.moves?.[clickedOption]?.disabled) {
+            const chosenMove = currentState.moves[clickedOption];
+            if (!isTargeting && chosenMove && chosenMove.disabled) {
                 return;
             }
             if (isTargeting) currentControls.onSelectTarget(clickedOption);
@@ -372,23 +469,37 @@ export function BattleStageView({
             return;
         }
 
-        if (layout.switchRect && isInside(x, y, layout.switchRect)) {
+        const switchRect = layout.switchRect;
+        if (
+            switchRect &&
+            switchRect.width > 0 &&
+            switchRect.height > 0 &&
+            isInside(x, y, switchRect)
+        ) {
             currentControls.onRequestSwitch();
         }
     }
 
-    const activeEnemy =
-        participants.enemyParty[renderState.activeEnemyIndex] ??
-        participants.enemyParty[0];
-    const activeOwn =
-        participants.ownParty[renderState.activePlayerIndex] ??
-        participants.ownParty[0];
+    const enemyByIndex = participants.enemyParty[renderState.activeEnemyIndex];
+    const activeEnemy = enemyByIndex
+        ? enemyByIndex
+        : participants.enemyParty[0]
+          ? participants.enemyParty[0]
+          : EMPTY_COMBATANT;
+
+    const ownByIndex = participants.ownParty[renderState.activePlayerIndex];
+    const activeOwn = ownByIndex
+        ? ownByIndex
+        : participants.ownParty[0]
+          ? participants.ownParty[0]
+          : EMPTY_COMBATANT;
 
     return (
         <div className="space-y-2">
             <BattleCenterStage
+                className=""
                 canvasRef={canvasRef}
-                loading={!assetsReady && !renderError}
+                loading={!assetsReady && renderError.length === 0}
                 loadingMessage="Carregando sprites da batalha..."
                 onPointerDown={handlePointerDown}
                 perspective={perspective}
@@ -396,23 +507,25 @@ export function BattleStageView({
             >
                 <BattlePerspectiveSlot
                     side="opponent"
-                    spriteUrl={activeEnemy?.spriteUrl}
-                    label={activeEnemy?.name}
+                    spriteUrl={activeEnemy.spriteUrl}
+                    label={activeEnemy.name}
+                    className=""
                 />
                 <BattlePerspectiveSlot
                     side="player"
-                    spriteUrl={activeOwn?.spriteUrl}
-                    label={activeOwn?.name}
+                    spriteUrl={activeOwn.spriteUrl}
+                    label={activeOwn.name}
+                    className=""
                 />
             </BattleCenterStage>
-            {renderError && (
+            {renderError.length > 0 ? (
                 <p
                     role="alert"
                     className="rounded-lg border border-red-500/30 bg-red-950/40 p-3 text-sm text-red-200"
                 >
                     {renderError}
                 </p>
-            )}
+            ) : null}
         </div>
     );
 }

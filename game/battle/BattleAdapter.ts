@@ -1,268 +1,155 @@
-import type { BattleMove, MoveCategory, PokemonType } from "./BattleRules";
-import type { PokemonMoveSummary } from "@/game/pokemon/Pokemon";
-import { type KnownMoveConfig, KNOWN_MOVE_STATS } from "./Moves/Moves";
 import type { BattleCombatant } from "../scenes/BattleScene";
-import { getMoveInfo } from "@/data/pokeapi/data";
-import { extractBattleMoveMetadata } from "./moveMetadata";
+import {
+    createInitialStatStages,
+    EMPTY_BATTLE_STAT_VALUES,
+    type BattleStatValues,
+    type ConcreteStatBoostMap,
+} from "./BattleStats";
+import { adaptMoves } from "./battleMoveAdapter";
+import { getStatValue, resolveCombatantSpriteUrl } from "./combatantSpriteAndStats";
 
-const pokeApiMoveCache = new Map<string, KnownMoveConfig>();
+interface RawAbilityEntry {
+    ability?: { name?: string };
+    name?: string;
+}
 
-const FALLBACK_MOVES: BattleMove[] = [
-    {
-        id: "tackle-fallback",
-        name: "Tackle",
-        type: "normal",
-        category: "physical",
-        power: 40,
-        accuracy: 100,
-        description: "Investida física direta contra o oponente.",
-    },
-];
+interface RawTypeEntry {
+    type?: { name?: string };
+    name?: string;
+}
 
-function extractStringUrl(value: unknown): string {
+interface RawCombatantInput {
+    id: unknown;
+    name: unknown;
+    species: { name?: unknown } | unknown;
+    level: unknown;
+    abilities: Array<RawAbilityEntry>;
+    item: unknown;
+    nature: unknown;
+    evs: BattleStatValues;
+    ivs: BattleStatValues;
+    types: Array<string | RawTypeEntry>;
+    moves: Parameters<typeof adaptMoves>[0];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readNonEmptyString(value: unknown): string {
     if (typeof value === "string") {
-        const trimmed = value.trim();
-        if (trimmed && trimmed !== "[object Object]") {
-            return trimmed;
-        }
+        return value.trim();
     }
     return "";
 }
 
-function formatMoveLabel(slug: string): string {
-    return slug
-        .split("-")
-        .filter(Boolean)
-        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join(" ");
+function readFiniteNumber(record: Record<string, unknown>, key: string): number {
+    const raw = record[key];
+    return typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
 }
 
-function mapDamageClass(damageClass?: string): MoveCategory {
-    if (damageClass === "special") return "special";
-    if (damageClass === "status") return "status";
-    return "physical";
-}
-
-function normalizePokemonType(rawType?: string): PokemonType {
-    const validTypes: PokemonType[] = [
-        "normal",
-        "fire",
-        "water",
-        "grass",
-        "electric",
-        "ice",
-        "fighting",
-        "poison",
-        "ground",
-        "flying",
-        "psychic",
-        "bug",
-        "rock",
-        "ghost",
-        "dragon",
-        "dark",
-        "steel",
-        "fairy",
-        "stellar",
-    ];
-    const normalized = (rawType ?? "").toLowerCase() as PokemonType;
-    return validTypes.includes(normalized) ? normalized : "normal";
-}
-
-function extractMoveDescription(data: any): string {
-    const entries: Array<{ language?: { name?: string }; flavor_text?: string }> =
-        data?.flavor_text_entries ?? [];
-
-    const ptEntry = entries.find(
-        (entry) => entry.language?.name === "pt" || entry.language?.name === "pt-BR"
-    );
-    const enEntry = entries.find((entry) => entry.language?.name === "en");
-
-    const raw =
-        ptEntry?.flavor_text ||
-        enEntry?.flavor_text ||
-        "Golpe obtido diretamente da PokéAPI.";
-
-    return raw.replace(/[\n\f\r]+/g, " ").trim();
-}
-
-async function resolveMoveConfig(move: PokemonMoveSummary): Promise<KnownMoveConfig> {
-    const slug = move.name.trim().toLowerCase().replace(/\s+/g, "-");
-    const knownConfig = KNOWN_MOVE_STATS[slug];
-
-    if (pokeApiMoveCache.has(slug)) {
-        return pokeApiMoveCache.get(slug)!;
+function normalizeBattleStatValues(rawSpread: unknown): BattleStatValues {
+    if (!isRecord(rawSpread)) {
+        return { ...EMPTY_BATTLE_STAT_VALUES };
     }
 
-    try {
-        const data = await getMoveInfo(slug);
-        const category = mapDamageClass(data?.damage_class?.name);
-        const apiPower = typeof data?.power === "number" ? data.power : 0;
-        const metadata = extractBattleMoveMetadata(data);
+    return {
+        hp: readFiniteNumber(rawSpread, "hp"),
+        atk: readFiniteNumber(rawSpread, "atk"),
+        def: readFiniteNumber(rawSpread, "def"),
+        spa: readFiniteNumber(rawSpread, "spa"),
+        spd: readFiniteNumber(rawSpread, "spd"),
+        spe: readFiniteNumber(rawSpread, "spe"),
+    };
+}
 
-        const config: KnownMoveConfig = {
-            type: normalizePokemonType(data?.type?.name),
-            category,
-            power: category === "status" ? 0 : apiPower,
-            accuracy: typeof data?.accuracy === "number" ? data.accuracy : 100,
-            description: knownConfig?.description ?? extractMoveDescription(data),
-            priority: metadata.priority ?? knownConfig?.priority,
-            protectsSelf: knownConfig?.protectsSelf,
-            target: metadata.target,
-            selfBoost: knownConfig?.selfBoost,
-            selfBoosts:
-                metadata.selfBoosts?.length ? metadata.selfBoosts : knownConfig?.selfBoosts,
-            targetDebuff: knownConfig?.targetDebuff,
-            targetDebuffs:
-                metadata.targetDebuffs?.length
-                    ? metadata.targetDebuffs
-                    : knownConfig?.targetDebuffs,
-            statusEffect: metadata.statusEffect ?? knownConfig?.statusEffect,
-            healRatio: metadata.healRatio ?? knownConfig?.healRatio,
-            drainRatio: metadata.drainRatio ?? knownConfig?.drainRatio,
-            recoilRatio: metadata.recoilRatio ?? knownConfig?.recoilRatio,
-            minHits: metadata.minHits,
-            maxHits: metadata.maxHits,
-            criticalStage: metadata.criticalStage,
-        };
+function normalizeTypes(rawTypes: unknown): string[] {
+    if (!Array.isArray(rawTypes)) {
+        return ["normal"];
+    }
 
-        pokeApiMoveCache.set(slug, config);
-        return config;
-    } catch (error) {
-        if (knownConfig) {
-            console.warn(
-                `Não foi possível carregar os dados de ${move.name}; usando dados locais.`,
-                error
-            );
-            pokeApiMoveCache.set(slug, knownConfig);
-            return knownConfig;
+    const types: string[] = [];
+    for (let i = 0; i < rawTypes.length; i += 1) {
+        const entry = rawTypes[i];
+        let resolved = "";
+
+        if (typeof entry === "string") {
+            resolved = entry.trim().toLowerCase();
+        } else if (isRecord(entry)) {
+            if (isRecord(entry.type) && typeof entry.type.name === "string") {
+                resolved = entry.type.name.trim().toLowerCase();
+            } else if (typeof entry.name === "string") {
+                resolved = entry.name.trim().toLowerCase();
+            }
         }
-        throw new Error(
-            `Não foi possível carregar os dados do golpe "${move.name}": ${
-                error instanceof Error ? error.message : String(error)
-            }`
-        );
-    }
-}
 
-async function adaptMoves(moves: PokemonMoveSummary[]): Promise<BattleMove[]> {
-    if (!moves || moves.length === 0) {
-        return FALLBACK_MOVES;
-    }
-
-    const selected = moves.slice(0, 4);
-
-    return Promise.all(
-        selected.map(async (move, index) => {
-            const config = await resolveMoveConfig(move);
-            return {
-                id: `${move.name}-${index}`,
-                name: formatMoveLabel(move.name),
-                type: config.type,
-                category: config.category,
-                power: config.category === "status" ? 0 : config.power,
-                accuracy: config.accuracy,
-                description: config.description,
-                priority: config.priority,
-                target: config.target,
-                protectsSelf: config.protectsSelf,
-                selfBoost: config.selfBoost,
-                selfBoosts: config.selfBoosts,
-                targetDebuff: config.targetDebuff,
-                targetDebuffs: config.targetDebuffs,
-                statusEffect: config.statusEffect,
-                healRatio: config.healRatio,
-                drainRatio: config.drainRatio,
-                recoilRatio: config.recoilRatio,
-                minHits: config.minHits,
-                maxHits: config.maxHits,
-                criticalStage: config.criticalStage,
-            } as BattleMove;
-        })
-    );
-}
-
-function getStatValue(pokemon: any, statName: string, fallback: number): number {
-    const camelCaseName = statName.replace(/-([a-z])/g, (_, char) =>
-        char.toUpperCase()
-    );
-
-    if (typeof pokemon?.[statName] === "number") {
-        return pokemon[statName];
-    }
-    if (typeof pokemon?.[camelCaseName] === "number") {
-        return pokemon[camelCaseName];
-    }
-
-    if (pokemon?.stats && !Array.isArray(pokemon.stats)) {
-        if (typeof pokemon.stats[statName] === "number") {
-            return pokemon.stats[statName];
-        }
-        if (typeof pokemon.stats[camelCaseName] === "number") {
-            return pokemon.stats[camelCaseName];
+        if (resolved.length > 0) {
+            types.push(resolved);
         }
     }
 
-    if (Array.isArray(pokemon?.stats)) {
-        const found = pokemon.stats.find(
-            (item: any) =>
-                item?.stat?.name === statName ||
-                item?.name === statName ||
-                item?.name === camelCaseName
-        );
-        if (typeof found?.base_stat === "number") return found.base_stat;
-        if (typeof found?.value === "number") return found.value;
+    return types.length > 0 ? types : ["normal"];
+}
+
+function normalizeAbilityName(rawAbilities: unknown): string {
+    if (!Array.isArray(rawAbilities) || rawAbilities.length === 0) {
+        return "";
     }
 
+    const first = rawAbilities[0];
+    if (!isRecord(first)) {
+        return "";
+    }
+
+    if (isRecord(first.ability) && typeof first.ability.name === "string") {
+        return first.ability.name.trim();
+    }
+    if (typeof first.name === "string") {
+        return first.name.trim();
+    }
+    return "";
+}
+
+function normalizeSpeciesName(rawSpecies: unknown, fallback: string): string {
+    if (isRecord(rawSpecies) && typeof rawSpecies.name === "string") {
+        const trimmed = rawSpecies.name.trim();
+        if (trimmed.length > 0) return trimmed;
+    }
+    const direct = readNonEmptyString(rawSpecies);
+    if (direct.length > 0) return direct;
     return fallback;
 }
 
+function formatDisplayName(rawName: unknown, fallback: string): string {
+    const clean = readNonEmptyString(rawName);
+    if (clean.length === 0) return fallback;
+    return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+function resolveCombatantId(rawId: unknown, fallbackName: string): string | number {
+    if (typeof rawId === "number" && Number.isFinite(rawId)) {
+        return rawId;
+    }
+    if (typeof rawId === "string" && rawId.trim().length > 0) {
+        return rawId.trim();
+    }
+    return fallbackName;
+}
+
 export async function toBattleCombatant(
-    pokemon: any,
+    pokemon: unknown,
     side: "player" | "enemy"
 ): Promise<BattleCombatant> {
-    const moves = await adaptMoves(pokemon?.moves ?? []);
+    const record = isRecord(pokemon) ? pokemon : {};
+    const input = record as unknown as RawCombatantInput;
 
-    const rawTypes: string[] = Array.isArray(pokemon?.types)
-        ? pokemon.types
-            .map((t: any) => (typeof t === "string" ? t : t?.type?.name ?? t?.name))
-            .filter(Boolean)
-        : ["normal"];
+    const rawMoves = Array.isArray(input.moves)
+        ? input.moves
+        : ([] as unknown as Parameters<typeof adaptMoves>[0]);
+    const moves = await adaptMoves(rawMoves);
 
-    const rawId = String(pokemon?.id ?? pokemon?.serialId ?? "").trim();
-    const numericId = /^\d+$/.test(rawId) ? rawId : "";
-
-    const classicBackUrl = numericId
-        ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/back/${numericId}.png`
-        : "";
-
-    const classicFrontUrl = numericId
-        ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${numericId}.png`
-        : "";
-
-    const officialArtworkUrl = numericId
-        ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${numericId}.png`
-        : "";
-
-    const playerCandidates: unknown[] = [
-        classicBackUrl,
-        classicFrontUrl,
-        pokemon?.sprites?.back_default,
-        pokemon?.sprites?.front_default,
-        pokemon?.spriteUrl,
-    ];
-
-    const enemyCandidates: unknown[] = [
-        classicFrontUrl,
-        pokemon?.sprites?.front_default,
-        officialArtworkUrl,
-        pokemon?.spriteUrl,
-    ];
-
-    const candidates = side === "player" ? playerCandidates : enemyCandidates;
-
-    const finalSpriteUrl =
-        candidates.map(extractStringUrl).find((url) => url.length > 0) ?? "";
+    const types = normalizeTypes(input.types);
+    const finalSpriteUrl = resolveCombatantSpriteUrl(pokemon, side);
 
     const maxHp = Math.max(20, getStatValue(pokemon, "hp", 60));
     const attack = Math.max(10, getStatValue(pokemon, "attack", 55));
@@ -271,24 +158,40 @@ export async function toBattleCombatant(
     const specialDefense = Math.max(10, getStatValue(pokemon, "special-defense", 50));
     const speed = Math.max(10, getStatValue(pokemon, "speed", 50));
 
-    const formattedName = pokemon?.name
-        ? String(pokemon.name).charAt(0).toUpperCase() + String(pokemon.name).slice(1)
-        : side === "player"
-            ? "Jogador"
-            : "Inimigo";
+    const baseStats: ConcreteStatBoostMap = {
+        attack,
+        defense,
+        specialAttack,
+        specialDefense,
+        speed,
+    };
+
+    const fallbackName = side === "player" ? "Jogador" : "Inimigo";
+    const formattedName = formatDisplayName(input.name, fallbackName);
+    const rawNameClean = readNonEmptyString(input.name);
+    const speciesFallback = rawNameClean.length > 0 ? rawNameClean : formattedName;
+    const species = normalizeSpeciesName(input.species, speciesFallback);
+    const ability = normalizeAbilityName(input.abilities);
+    const item = readNonEmptyString(input.item);
+    const rawNature = readNonEmptyString(input.nature);
+    const nature = rawNature.length > 0 ? rawNature : "Serious";
+    const level =
+        typeof input.level === "number" && Number.isFinite(input.level) && input.level > 0
+            ? input.level
+            : 50;
+    const id = resolveCombatantId(input.id, speciesFallback);
 
     return {
+        id,
         name: formattedName,
-        species: String(pokemon?.species?.name ?? pokemon?.name ?? formattedName),
-        level: typeof pokemon?.level === "number" ? pokemon.level : 50,
-        ability: Array.isArray(pokemon?.abilities)
-            ? String(pokemon.abilities[0]?.ability?.name ?? pokemon.abilities[0]?.name ?? "")
-            : "",
-        item: typeof pokemon?.item === "string" ? pokemon.item : "",
-        nature: typeof pokemon?.nature === "string" ? pokemon.nature : "Serious",
-        evs: pokemon?.evs,
-        ivs: pokemon?.ivs,
-        types: rawTypes.map((t) => t.toLowerCase()),
+        species,
+        level,
+        ability,
+        item,
+        nature,
+        evs: normalizeBattleStatValues(input.evs),
+        ivs: normalizeBattleStatValues(input.ivs),
+        types,
         spriteUrl: finalSpriteUrl,
         maxHp,
         currentHp: maxHp,
@@ -298,5 +201,11 @@ export async function toBattleCombatant(
         specialDefense,
         speed,
         moves,
+        hp: maxHp,
+        status: "none",
+        sleepTurns: 0,
+        toxicTurns: 0,
+        baseStats,
+        statStages: createInitialStatStages(),
     };
 }

@@ -24,8 +24,8 @@ export interface MoveEffectParams {
     to: Point2D;
     moveName: string;
     moveType: string;
-    moveCategory?: "physical" | "special" | "status";
-    boostStat?: StatBoostTarget;
+    moveCategory: "physical" | "special" | "status";
+    boostStat: StatBoostTarget;
     progress: number; // 0 -> 1
 }
 
@@ -35,7 +35,7 @@ export interface DebugCropConfig {
     sy: number;
     sw: number;
     sh: number;
-    scale?: number;
+    scale: number;
 }
 
 const PUNCH_SPRITE: SpriteFrame = { sx: 245, sy: 808, sw: 24, sh: 24 };

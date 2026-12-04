@@ -4,32 +4,24 @@ import type {
     StatBoostTarget,
 } from "./effectiveness/getTypeEffectiveness";
 
-interface PokeApiNamedResource {
-    name?: string;
-}
+type MoveStatusKind = NonNullable<BattleMove["statusEffect"]>["status"];
 
-interface PokeApiMoveStatChange {
-    change?: number | null;
-    stat?: PokeApiNamedResource | null;
-}
-
-interface PokeApiMoveMeta {
-    ailment?: PokeApiNamedResource | null;
-    ailment_chance?: number | null;
-    crit_rate?: number | null;
-    drain?: number | null;
-    healing?: number | null;
-    max_hits?: number | null;
-    min_hits?: number | null;
-    stat_chance?: number | null;
-}
-
-interface PokeApiMoveData {
-    effect_chance?: number | null;
-    meta?: PokeApiMoveMeta | null;
-    priority?: number | null;
-    stat_changes?: PokeApiMoveStatChange[] | null;
-    target?: PokeApiNamedResource | null;
+export interface ConcreteBattleMoveMetadata {
+    priority: number;
+    target: string;
+    statusEffect: {
+        status: MoveStatusKind;
+        chance: number;
+        target: "self" | "enemy";
+    };
+    selfBoosts: BattleMoveStatChange[];
+    targetDebuffs: BattleMoveStatChange[];
+    healRatio: number;
+    drainRatio: number;
+    recoilRatio: number;
+    minHits: number;
+    maxHits: number;
+    criticalStage: number;
 }
 
 const STAT_NAMES: Record<string, StatBoostTarget> = {
@@ -40,7 +32,7 @@ const STAT_NAMES: Record<string, StatBoostTarget> = {
     speed: "speed",
 };
 
-const STATUS_NAMES: Record<string, NonNullable<BattleMove["statusEffect"]>["status"]> = {
+const STATUS_NAMES: Record<string, MoveStatusKind> = {
     burn: "burn",
     freeze: "freeze",
     paralysis: "paralysis",
@@ -49,63 +41,239 @@ const STATUS_NAMES: Record<string, NonNullable<BattleMove["statusEffect"]>["stat
     sleep: "sleep",
 };
 
-function isPositiveNumber(value: unknown): value is number {
-    return typeof value === "number" && Number.isFinite(value) && value > 0;
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasOwn(record: Record<string, unknown>, key: string): boolean {
+    return Object.prototype.hasOwnProperty.call(record, key);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+    return typeof value === "number" && Number.isFinite(value);
+}
+
+function readFiniteNumber(value: unknown, fallback: number): number {
+    return isFiniteNumber(value) ? value : fallback;
+}
+
+function readPositiveNumber(value: unknown, fallback: number): number {
+    return isFiniteNumber(value) && value > 0 ? value : fallback;
+}
+
+function readNonEmptyString(value: unknown, fallback: string): string {
+    if (typeof value !== "string") {
+        return fallback;
+    }
+    const clean = value.trim();
+    return clean.length > 0 ? clean : fallback;
+}
+
+function readNamedResourceName(value: unknown, fallback: string): string {
+    if (!isRecord(value)) {
+        return fallback;
+    }
+    return readNonEmptyString(value.name, fallback);
+}
+
+function resolveStatBoostTarget(statName: string): {
+    found: boolean;
+    target: StatBoostTarget;
+} {
+    const clean = statName.trim().toLowerCase();
+    const record = STAT_NAMES as unknown as Record<string, unknown>;
+    if (clean.length > 0 && hasOwn(record, clean)) {
+        const mapped = record[clean];
+        if (typeof mapped === "string" && mapped.length > 0) {
+            return {
+                found: true,
+                target: mapped as StatBoostTarget,
+            };
+        }
+    }
+    return {
+        found: false,
+        target: "attack",
+    };
+}
+
+function resolveStatusKind(statusName: string): {
+    found: boolean;
+    status: MoveStatusKind;
+} {
+    const clean = statusName.trim().toLowerCase();
+    const record = STATUS_NAMES as unknown as Record<string, unknown>;
+    if (clean.length > 0 && hasOwn(record, clean)) {
+        const mapped = record[clean];
+        if (typeof mapped === "string" && mapped.length > 0) {
+            return {
+                found: true,
+                status: mapped as MoveStatusKind,
+            };
+        }
+    }
+    return {
+        found: false,
+        status: "poison",
+    };
 }
 
 function readStatChanges(
-    changes: PokeApiMoveStatChange[] | null | undefined,
+    changes: unknown,
     chance: number
 ): BattleMoveStatChange[] {
-    if (!Array.isArray(changes)) return [];
+    const result: BattleMoveStatChange[] = [];
+    if (!Array.isArray(changes)) {
+        return result;
+    }
 
-    return changes.flatMap((entry) => {
-        const statName = entry.stat?.name ?? "";
-        const stat = STAT_NAMES[statName];
-        const stages = entry.change;
-        if (!stat || typeof stages !== "number" || stages === 0) return [];
-        return [{ stat, stages, chance }];
-    });
+    for (let i = 0; i < changes.length; i += 1) {
+        const entry = changes[i];
+        if (!isRecord(entry)) {
+            continue;
+        }
+
+        const statName = readNamedResourceName(entry.stat, "");
+        const resolvedStat = resolveStatBoostTarget(statName);
+        const stages = readFiniteNumber(entry.change, 0);
+
+        if (!resolvedStat.found || stages === 0) {
+            continue;
+        }
+
+        result.push({
+            stat: resolvedStat.target,
+            stages,
+            chance,
+        });
+    }
+
+    return result;
 }
 
-export function extractBattleMoveMetadata(data: unknown): Partial<BattleMove> {
-    const move = data as PokeApiMoveData;
-    const meta = move.meta ?? {};
-    const target = move.target?.name;
-    const effectChance = isPositiveNumber(move.effect_chance)
-        ? move.effect_chance
-        : isPositiveNumber(meta.stat_chance)
-          ? meta.stat_chance
-          : 100;
-    const statusName = meta.ailment?.name ?? "";
-    const status = STATUS_NAMES[statusName];
-    const ailmentChance = isPositiveNumber(meta.ailment_chance)
-        ? meta.ailment_chance
-        : isPositiveNumber(move.effect_chance)
-          ? move.effect_chance
-          : 100;
-    const statChanges = readStatChanges(move.stat_changes, effectChance);
-    const changesTargetSelf = target === "user" || target === "user-and-allies";
-    const drain = typeof meta.drain === "number" ? meta.drain : 0;
-    const healing = typeof meta.healing === "number" ? meta.healing : 0;
+function cloneStatChanges(
+    items: readonly BattleMoveStatChange[]
+): BattleMoveStatChange[] {
+    const copy: BattleMoveStatChange[] = [];
+    for (let i = 0; i < items.length; i += 1) {
+        const item = items[i];
+        copy.push({
+            stat: item.stat,
+            stages: item.stages,
+            chance: item.chance,
+        });
+    }
+    return copy;
+}
+
+export function createEmptyBattleMoveMetadata(): ConcreteBattleMoveMetadata {
+    return {
+        priority: 0,
+        target: "selected-pokemon",
+        statusEffect: {
+            status: "poison",
+            chance: 0,
+            target: "enemy",
+        },
+        selfBoosts: [],
+        targetDebuffs: [],
+        healRatio: 0,
+        drainRatio: 0,
+        recoilRatio: 0,
+        minHits: 1,
+        maxHits: 1,
+        criticalStage: 0,
+    };
+}
+
+export function extractBattleMoveMetadata(
+    data: unknown
+): ConcreteBattleMoveMetadata {
+    const fallback = createEmptyBattleMoveMetadata();
+    if (!isRecord(data)) {
+        return fallback;
+    }
+
+    const meta: Record<string, unknown> = isRecord(data.meta) ? data.meta : {};
+    const target = readNamedResourceName(data.target, "selected-pokemon");
+
+    const moveEffectChance = readFiniteNumber(data.effect_chance, 0);
+    const metaStatChance = readFiniteNumber(meta.stat_chance, 0);
+    const effectChance =
+        moveEffectChance > 0
+            ? moveEffectChance
+            : metaStatChance > 0
+              ? metaStatChance
+              : 100;
+
+    const statusName = readNamedResourceName(meta.ailment, "");
+    const resolvedStatus = resolveStatusKind(statusName);
+
+    const metaAilmentChance = readFiniteNumber(meta.ailment_chance, 0);
+    const ailmentChance =
+        metaAilmentChance > 0
+            ? metaAilmentChance
+            : moveEffectChance > 0
+              ? moveEffectChance
+              : 100;
+
+    const statChanges = readStatChanges(data.stat_changes, effectChance);
+    const positiveChanges: BattleMoveStatChange[] = [];
+    const negativeChanges: BattleMoveStatChange[] = [];
+
+    for (let i = 0; i < statChanges.length; i += 1) {
+        const item = statChanges[i];
+        if (item.stages > 0) {
+            positiveChanges.push({
+                stat: item.stat,
+                stages: item.stages,
+                chance: item.chance,
+            });
+        } else if (item.stages < 0) {
+            negativeChanges.push({
+                stat: item.stat,
+                stages: item.stages,
+                chance: item.chance,
+            });
+        }
+    }
+
+    const changesTargetSelf =
+        target === "user" || target === "user-and-allies";
+
+    const selfBoosts = changesTargetSelf
+        ? cloneStatChanges(positiveChanges)
+        : [];
+    const targetDebuffs = !changesTargetSelf
+        ? cloneStatChanges(negativeChanges)
+        : [];
+
+    const drain = readFiniteNumber(meta.drain, 0);
+    const healing = readFiniteNumber(meta.healing, 0);
+    const minHits = readPositiveNumber(meta.min_hits, 1);
+    const maxHits = Math.max(minHits, readPositiveNumber(meta.max_hits, minHits));
 
     return {
-        priority: typeof move.priority === "number" ? move.priority : undefined,
+        priority: readFiniteNumber(data.priority, 0),
         target,
-        statusEffect: status
+        statusEffect: resolvedStatus.found
             ? {
-                  status,
+                  status: resolvedStatus.status,
                   chance: ailmentChance,
                   target: changesTargetSelf ? "self" : "enemy",
               }
-            : undefined,
-        selfBoosts: changesTargetSelf ? statChanges : undefined,
-        targetDebuffs: changesTargetSelf ? undefined : statChanges,
-        healRatio: healing > 0 ? healing / 100 : undefined,
-        drainRatio: drain > 0 ? drain / 100 : undefined,
-        recoilRatio: drain < 0 ? Math.abs(drain) / 100 : undefined,
-        minHits: isPositiveNumber(meta.min_hits) ? meta.min_hits : undefined,
-        maxHits: isPositiveNumber(meta.max_hits) ? meta.max_hits : undefined,
-        criticalStage: typeof meta.crit_rate === "number" ? meta.crit_rate : undefined,
+            : {
+                  status: "poison",
+                  chance: 0,
+                  target: changesTargetSelf ? "self" : "enemy",
+              },
+        selfBoosts,
+        targetDebuffs,
+        healRatio: healing > 0 ? healing / 100 : 0,
+        drainRatio: drain > 0 ? drain / 100 : 0,
+        recoilRatio: drain < 0 ? Math.abs(drain) / 100 : 0,
+        minHits,
+        maxHits,
+        criticalStage: readFiniteNumber(meta.crit_rate, 0),
     };
 }

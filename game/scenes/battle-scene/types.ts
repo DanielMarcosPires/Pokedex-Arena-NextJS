@@ -23,7 +23,7 @@ export interface QueuedMoveAnimation {
 export interface DeferredBattleRequest {
     phase: "choosing" | "switching";
     message: string;
-    slot?: 0 | 1;
+    slot: 0 | 1;
 }
 
 export const MAX_PARTY_SLOTS = 6;
@@ -36,43 +36,55 @@ export const BATTLE_1V1_MUSIC = {
     loopStart: 13,
     loopEnd: 102,
 };
+
 export const VICTORY_MUSIC = {
     src: "/audio/Trainer Victory.m4a",
     volume: 0.15,
     loopStart: 0,
-    loopEnd: undefined as number | undefined,
+    loopEnd: 0,
 };
 
 export function buildPokeballSlots(
     party: BattleCombatant[],
     activeIndex: number | number[]
 ): CanvasPokeballState[] {
-    const activeIndexes = new Set(
-        Array.isArray(activeIndex) ? activeIndex : [activeIndex]
-    );
-    return Array.from({ length: MAX_PARTY_SLOTS }, (_, index) => {
+    const activeList = Array.isArray(activeIndex) ? activeIndex : [activeIndex];
+    const activeIndexes = new Set<number>();
+    for (let i = 0; i < activeList.length; i += 1) {
+        activeIndexes.add(activeList[i]);
+    }
+
+    const slots: CanvasPokeballState[] = [];
+    for (let index = 0; index < MAX_PARTY_SLOTS; index += 1) {
+        if (index >= party.length) {
+            slots.push("empty");
+            continue;
+        }
         const member = party[index];
-        if (!member) return "empty";
-        if (member.currentHp <= 0) return "fainted";
-        return activeIndexes.has(index) ? "active" : "available";
-    });
+        if (member.currentHp <= 0) {
+            slots.push("fainted");
+            continue;
+        }
+        slots.push(activeIndexes.has(index) ? "active" : "available");
+    }
+    return slots;
 }
 
-export function isFaintedCondition(condition?: string): boolean {
-    if (!condition) return false;
+export function isFaintedCondition(condition: string): boolean {
     const normalized = condition.trim().toLowerCase();
+    if (normalized.length === 0) return false;
     if (normalized.includes("fnt")) return true;
-    const firstToken = normalized.split(/[\/\s]/)[0];
+    const parts = normalized.split(/[\/\s]/);
+    const firstToken = parts.length > 0 ? parts[0] : "";
+    if (firstToken.length === 0) return false;
     const hp = Number(firstToken);
-    return firstToken !== "" && !Number.isNaN(hp) && hp <= 0;
+    return !Number.isNaN(hp) && hp <= 0;
 }
 
-export function getLeaderArtworkSrc(leader?: BattleCombatant): string {
-    if (!leader) return "";
-    const anyLeader = leader as BattleCombatant & { id?: string | number; serialId?: string | number };
-    const rawId = String(anyLeader.id ?? anyLeader.serialId ?? "").trim();
+export function getLeaderArtworkSrc(leader: BattleCombatant): string {
+    const rawId = String(leader.id).trim();
     if (/^\d+$/.test(rawId)) {
         return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${rawId}.png`;
     }
-    return leader.spriteUrl || "";
+    return leader.spriteUrl.trim();
 }

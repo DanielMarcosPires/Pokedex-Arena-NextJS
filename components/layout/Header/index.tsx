@@ -6,7 +6,7 @@ import { useTypeTheme } from "@/hooks/useTypeTheme";
 import { usePokemonTheme } from "@/context/pokemonThemeContext";
 
 export default function Header() {
-  const { types,pokemon } = usePokemonTheme();
+  const { types } = usePokemonTheme();
 
   const { cardClassName, surfaceStyle } = useTypeTheme({
     primaryType: types[0],

@@ -1,9 +1,7 @@
 import type { BattleCombatant, PartySlotSummary } from "@/game/battle/BattleStats";
 import type { SimulatorRequest } from "@/game/battle/pokemonShowdownSimulator";
-import {
-    getHpBarColor,
-    isRequestMemberAvailable,
-} from "./onlineBattleRenderAdapter";
+import { getHpBarColor } from "./typescript/onlineBattlePartyView";
+import { SwitchMemberOption, buildSwitchOptions } from "./typescript/onlineSwitchOptions";
 
 type RequestedSidePokemon = NonNullable<
     NonNullable<SimulatorRequest["side"]>["pokemon"]
@@ -27,6 +25,42 @@ interface OnlineSwitchModalProps {
     onPass: (slot: number) => void;
 }
 
+function getOptionCardClass(option: SwitchMemberOption): string {
+    if (option.isActive) {
+        return "border-sky-400/70 bg-sky-950/35";
+    }
+    if (option.disabled) {
+        return "cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-55";
+    }
+    return "border-slate-700 bg-slate-800/80 hover:border-sky-400 hover:bg-slate-800";
+}
+
+function renderOptionBadge(option: SwitchMemberOption) {
+    if (option.isActive) {
+        return (
+            <span className="shrink-0 rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold tracking-wide text-sky-300 uppercase">
+                Em campo
+            </span>
+        );
+    }
+    if (option.fainted) {
+        return (
+            <span className="shrink-0 rounded bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold tracking-wide text-rose-300 uppercase">
+                Desmaiado
+            </span>
+        );
+    }
+    const normalizedStatus = option.status.trim();
+    if (normalizedStatus.length > 0 && normalizedStatus !== "none") {
+        return (
+            <span className="shrink-0 rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold tracking-wide text-amber-200 uppercase">
+                {normalizedStatus}
+            </span>
+        );
+    }
+    return <></>;
+}
+
 export function OnlineSwitchModal({
     isOpen,
     subtitle,
@@ -44,64 +78,16 @@ export function OnlineSwitchModal({
     onSelectPokemon,
     onPass,
 }: OnlineSwitchModalProps) {
-    if (!isOpen) return null;
+    if (!isOpen) return <></>;
 
-    const safeOwnParty = Array.isArray(ownParty) ? ownParty : [];
-    const safePartyRequests = Array.isArray(partyRequests) ? partyRequests : [];
-    const safeOwnPartySummary = Array.isArray(ownPartySummary) ? ownPartySummary : [];
-    const safeUsedSwitchIndexes = Array.isArray(usedSwitchIndexes)
-        ? usedSwitchIndexes
-        : [];
-
-    const requestIndexByPartyIndex = new Map<number, number>();
-    if (
-        activePartyIndexByRequest &&
-        typeof activePartyIndexByRequest.entries === "function"
-    ) {
-        for (const [requestIndex, partyIndex] of activePartyIndexByRequest.entries()) {
-            requestIndexByPartyIndex.set(partyIndex, requestIndex);
-        }
-    }
-
-    const summaryByPartyIndex = new Map<number, PartySlotSummary>();
-    for (const entry of safeOwnPartySummary) {
-        if (entry && typeof entry.index === "number") {
-            summaryByPartyIndex.set(entry.index, entry);
-        }
-    }
-
-    const options = safeOwnParty.map((member, partyIndex) => {
-        const requestIndex = requestIndexByPartyIndex.get(partyIndex);
-        const requestedMember =
-            requestIndex === undefined ? undefined : safePartyRequests[requestIndex];
-        const summary = summaryByPartyIndex.get(partyIndex);
-
-        const fainted = requestedMember
-            ? !isRequestMemberAvailable(requestedMember.condition)
-            : summary
-              ? Boolean(summary.fainted)
-              : member.currentHp <= 0;
-
-        const isActive =
-            Boolean(activePartyIndexes?.has(partyIndex)) ||
-            Boolean(requestedMember?.active) ||
-            Boolean(summary?.isActive);
-
-        return {
-            partyIndex,
-            name: member.name,
-            spriteUrl: member.spriteUrl,
-            status: summary?.status ?? member.status,
-            isActive,
-            fainted,
-            currentHp: Math.max(0, summary?.currentHp ?? member.currentHp),
-            maxHp: Math.max(1, summary?.maxHp ?? member.maxHp),
-            disabled:
-                fainted ||
-                isActive ||
-                safeUsedSwitchIndexes.includes(partyIndex) ||
-                submitting,
-        };
+    const options = buildSwitchOptions({
+        ownParty,
+        partyRequests,
+        activePartyIndexByRequest,
+        ownPartySummary,
+        activePartyIndexes,
+        usedSwitchIndexes,
+        submitting,
     });
 
     return (
@@ -121,7 +107,7 @@ export function OnlineSwitchModal({
                             {subtitle}
                         </p>
                     </div>
-                    {canCancel && (
+                    {canCancel ? (
                         <button
                             type="button"
                             onClick={onCancel}
@@ -129,30 +115,30 @@ export function OnlineSwitchModal({
                         >
                             Voltar
                         </button>
-                    )}
+                    ) : <></>}
                 </div>
 
                 <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {options.map((option) => {
-                        const hpRatio = Math.max(
-                            0,
-                            Math.min(100, (option.currentHp / option.maxHp) * 100)
-                        );
+                        const hpRatio =
+                            option.maxHp > 0
+                                ? Math.max(
+                                      0,
+                                      Math.min(100, (option.currentHp / option.maxHp) * 100)
+                                  )
+                                : 0;
+                        const hasSprite = option.spriteUrl.trim().length > 0;
                         return (
                             <button
                                 key={option.partyIndex}
                                 type="button"
                                 disabled={option.disabled}
                                 onClick={() => onSelectPokemon(option.partyIndex)}
-                                className={`flex items-center gap-3 rounded-xl border p-3 text-left transition ${
-                                    option.isActive
-                                        ? "border-sky-400/70 bg-sky-950/35"
-                                        : option.disabled
-                                          ? "cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-55"
-                                          : "border-slate-700 bg-slate-800/80 hover:border-sky-400 hover:bg-slate-800"
-                                }`}
+                                className={`flex items-center gap-3 rounded-xl border p-3 text-left transition ${getOptionCardClass(
+                                    option
+                                )}`}
                             >
-                                {option.spriteUrl ? (
+                                {hasSprite ? (
                                     <img
                                         src={option.spriteUrl}
                                         alt={option.name}
@@ -169,19 +155,7 @@ export function OnlineSwitchModal({
                                         <span className="truncate text-sm font-bold text-white">
                                             {option.name}
                                         </span>
-                                        {option.isActive ? (
-                                            <span className="shrink-0 rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-300">
-                                                Em campo
-                                            </span>
-                                        ) : option.fainted ? (
-                                            <span className="shrink-0 rounded bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-300">
-                                                Desmaiado
-                                            </span>
-                                        ) : option.status ? (
-                                            <span className="shrink-0 rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-200">
-                                                {option.status}
-                                            </span>
-                                        ) : null}
+                                        {renderOptionBadge(option)}
                                     </div>
 
                                     <div className="mt-1.5 flex items-center justify-between text-xs text-slate-300">
@@ -206,7 +180,7 @@ export function OnlineSwitchModal({
                     })}
                 </div>
 
-                {canPass && (
+                {canPass ? (
                     <div className="mt-4 flex justify-end">
                         <button
                             type="button"
@@ -217,7 +191,7 @@ export function OnlineSwitchModal({
                             Sem reservas — passar
                         </button>
                     </div>
-                )}
+                ) : <></>}
             </div>
         </div>
     );

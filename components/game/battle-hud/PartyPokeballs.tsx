@@ -1,12 +1,9 @@
 "use client";
-
-import React from "react";
-
 export type PartySlotState = "available" | "active" | "fainted" | "empty";
 
 interface PartyPokeballsProps {
     slots: PartySlotState[];
-    side?: "player" | "enemy";
+    side: "player" | "enemy";
 }
 
 function MiniPokeball({ state, isEnemy }: { state: PartySlotState; isEnemy: boolean }) {

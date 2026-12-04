@@ -1,7 +1,7 @@
 export interface LoopRange {
     loopStart: number; // em segundos (ex.: 4.2)
-    loopEnd?: number;  // em segundos; se omitido, usa a duração total do áudio
-    startAt?: number;  // ponto inicial ao começar a tocar (padrão: 0)
+    loopEnd: number;  // em segundos; se omitido, usa a duração total do áudio
+    startAt: number;  // ponto inicial ao começar a tocar (padrão: 0)
 }
 
 export class BattleMusicController {
@@ -15,7 +15,7 @@ export class BattleMusicController {
 
     playLoop(
         src: string,
-        options?: { volume?: number; loopStart?: number; loopEnd?: number; startAt?: number }
+        options: { volume?: number; loopStart?: number; loopEnd?: number; startAt?: number }
     ): void {
         if (typeof window === "undefined") return;
 

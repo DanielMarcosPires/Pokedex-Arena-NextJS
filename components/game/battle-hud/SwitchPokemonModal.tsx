@@ -17,7 +17,7 @@ export interface BattlePartyMember {
     pokemon: SelectablePokemon;
     currentHp: number;
     maxHp: number;
-    status?: MemberStatusCondition;
+    status: MemberStatusCondition;
     isActive: boolean;
     isFainted: boolean;
 }
@@ -25,7 +25,7 @@ export interface BattlePartyMember {
 interface SwitchPokemonModalProps {
     isOpen: boolean;
     members: BattlePartyMember[];
-    forced?: boolean;
+    forced: boolean;
     onClose: () => void;
     onSelectPokemon: (index: number) => void;
 }

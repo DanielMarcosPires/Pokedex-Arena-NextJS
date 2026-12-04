@@ -14,7 +14,7 @@ const STAT_KEYS: StatBoostTarget[] = [
 export function StatStageBadges({
     statStages,
 }: {
-    statStages?: Partial<Record<StatBoostTarget, number>>;
+    statStages: Partial<Record<StatBoostTarget, number>>;
 }) {
     const active = STAT_KEYS
         .map((stat) => ({

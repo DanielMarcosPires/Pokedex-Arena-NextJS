@@ -6,21 +6,19 @@ import { useBattlefield } from "./BattlefieldContext";
 
 export interface BattlePerspectiveSlotProps {
     side: "opponent" | "player";
-    spriteUrl?: string;
-    label?: string;
-    className?: string;
+    spriteUrl: string;
+    label: string;
+    className: string;
     children?: ReactNode;
 }
 
 export function resolvePerspectiveSprite(
-    spriteUrl: string | undefined,
+    spriteUrl: string,
     side: "opponent" | "player",
     perspective: "owner" | "guest"
 ): string {
-    if (!spriteUrl) return "";
+    if (spriteUrl.trim().length === 0) return "";
 
-    // No ponto de vista do jogador local/dono, o lado próprio tende a usar back e o rival front.
-    // Quando a perspectiva muda para o convidado ou o lado é oponente, ajusta o sentido.
     const wantsFront =
         side === "opponent" ? perspective === "owner" : perspective === "guest";
 
@@ -32,24 +30,27 @@ export function BattlePerspectiveSlot({
     spriteUrl,
     label,
     className = "",
-    children,
+    children = <></>,
 }: BattlePerspectiveSlotProps) {
     const { perspective } = useBattlefield();
     const resolvedSprite = resolvePerspectiveSprite(spriteUrl, side, perspective);
+    const fallbackLabel = side === "opponent" ? "Oponente" : "Jogador";
+    const resolvedLabel = label.trim().length > 0 ? label : fallbackLabel;
+    const resolvedAlt = label.trim().length > 0 ? label : side;
 
     return (
         <section
             data-perspective-side={side}
-            aria-label={label ?? (side === "opponent" ? "Oponente" : "Jogador")}
+            aria-label={resolvedLabel}
             className={`flex flex-col gap-2 ${className}`}
         >
-            {resolvedSprite && (
+            {resolvedSprite.length > 0 ? (
                 <img
                     src={resolvedSprite}
-                    alt={label ?? side}
+                    alt={resolvedAlt}
                     className="h-14 w-14 object-contain"
                 />
-            )}
+            ) : null}
             {children}
         </section>
     );

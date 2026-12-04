@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { PokemonThemeProvider } from "@/context/pokemonThemeContext";
+import { EMPTY_POKEMON_INFO, PokemonThemeProvider } from "@/context/pokemonThemeContext";
 import ThemeShell from "@/components/layout/ThemeShell/ThemeShell";
 
 
@@ -31,7 +31,10 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-zinc-950 text-white">
-        <PokemonThemeProvider initialTypes={["normal"]}>
+        <PokemonThemeProvider
+          initialTypes={["normal"]}
+          initialPokemon={EMPTY_POKEMON_INFO}
+        >
           <ThemeShell>{children}</ThemeShell>
         </PokemonThemeProvider>
       </body>

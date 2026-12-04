@@ -1,8 +1,68 @@
-﻿import type { BattleRuleCombatant, StatChangeEntry, StatBoostTarget } from "./types";
-import { MIN_STAT_STAGE, MAX_STAT_STAGE, STAT_LABELS_PT } from "./moveData";
+﻿import type {
+    BattleRuleCombatant,
+    StatBoostTarget,
+    StatChangeEntry,
+} from "./types";
+import { MAX_STAT_STAGE, MIN_STAT_STAGE, STAT_LABELS_PT } from "./moveData";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasOwn(record: Record<string, unknown>, key: string): boolean {
+    return Object.prototype.hasOwnProperty.call(record, key);
+}
+
+function toFiniteNumber(value: unknown, fallback: number): number {
+    return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function readStatLabel(stat: StatBoostTarget): string {
+    const labelsRecord = STAT_LABELS_PT as unknown as Record<string, unknown>;
+    if (isRecord(labelsRecord) && hasOwn(labelsRecord, stat)) {
+        const candidate = labelsRecord[stat];
+        if (typeof candidate === "string" && candidate.trim().length > 0) {
+            return candidate.trim();
+        }
+    }
+    return stat;
+}
+
+function readCombatantStage(
+    statStages: unknown,
+    stat: StatBoostTarget
+): number {
+    if (!isRecord(statStages) || !hasOwn(statStages, stat)) {
+        return 0;
+    }
+    return toFiniteNumber(statStages[stat], 0);
+}
+
+function readCombatantStatValue(
+    combatant: BattleRuleCombatant,
+    stat: StatBoostTarget
+): number {
+    const record = combatant as unknown as Record<string, unknown>;
+    if (!isRecord(record) || !hasOwn(record, stat)) {
+        return 1;
+    }
+    return Math.max(1, toFiniteNumber(record[stat], 1));
+}
+
+function writeCombatantStatValue(
+    combatant: BattleRuleCombatant,
+    stat: StatBoostTarget,
+    nextValue: number
+): void {
+    const record = combatant as unknown as Record<string, unknown>;
+    if (isRecord(record)) {
+        record[stat] = Math.max(1, Math.round(toFiniteNumber(nextValue, 1)));
+    }
+}
 
 export function getStatStageMultiplier(stage: number): number {
-    const clamped = Math.max(MIN_STAT_STAGE, Math.min(MAX_STAT_STAGE, stage));
+    const safeStage = toFiniteNumber(stage, 0);
+    const clamped = Math.max(MIN_STAT_STAGE, Math.min(MAX_STAT_STAGE, safeStage));
     if (clamped >= 0) {
         return (2 + clamped) / 2;
     }
@@ -10,25 +70,37 @@ export function getStatStageMultiplier(stage: number): number {
 }
 
 export function getNextStatStage(currentStage: number, delta: number): number {
-    return Math.max(MIN_STAT_STAGE, Math.min(MAX_STAT_STAGE, currentStage + delta));
+    const safeCurrent = toFiniteNumber(currentStage, 0);
+    const safeDelta = toFiniteNumber(delta, 0);
+    return Math.max(
+        MIN_STAT_STAGE,
+        Math.min(MAX_STAT_STAGE, safeCurrent + safeDelta)
+    );
 }
 
 function formatStatChangeMessage(
     combatantName: string,
     stat: StatBoostTarget,
     appliedDelta: number,
-    hitCap: boolean
+    attemptedDelta: number
 ): string {
-    const statLabel = STAT_LABELS_PT[stat];
-    if (hitCap && appliedDelta === 0) {
-        return `${statLabel} de ${combatantName} não pode ${statLabel ? "mudar" : "alterar"} mais!`;
+    const statLabel = readStatLabel(stat);
+    const safeAttempted = toFiniteNumber(attemptedDelta, 0);
+
+    if (appliedDelta === 0) {
+        const direction = safeAttempted >= 0 ? "subir" : "cair";
+        return `${statLabel} de ${combatantName} não pode ${direction} mais!`;
     }
+
     const absDelta = Math.abs(appliedDelta);
-    const intensity = absDelta >= 3 ? "drasticamente" : absDelta === 2 ? "muito" : "";
+    const intensity =
+        absDelta >= 3 ? "drasticamente" : absDelta === 2 ? "muito" : "";
     const verb = appliedDelta > 0 ? "subiu" : "caiu";
-    return intensity
-        ? `${statLabel} de ${combatantName} ${verb} ${intensity}!`
-        : `${statLabel} de ${combatantName} ${verb}!`;
+
+    if (intensity.length > 0) {
+        return `${statLabel} de ${combatantName} ${verb} ${intensity}!`;
+    }
+    return `${statLabel} de ${combatantName} ${verb}!`;
 }
 
 export function applyStatChangesToCombatant(
@@ -39,41 +111,54 @@ export function applyStatChangesToCombatant(
     applied: StatChangeEntry[];
     messages: string[];
 } {
-    if (!target.statStages) {
+    if (!isRecord(target.statStages)) {
         target.statStages = {};
     }
 
     const applied: StatChangeEntry[] = [];
     const messages: string[] = [];
+    const safeChanges = Array.isArray(changes) ? changes : [];
 
-    for (const entry of changes) {
-        if (!entry || entry.stages === 0) continue;
-        const chance = entry.chance ?? 100;
-        if (!(rng() * 100 <= Math.max(0, Math.min(100, chance)))) continue;
+    for (let i = 0; i < safeChanges.length; i += 1) {
+        const entry = safeChanges[i];
+        if (!isRecord(entry)) continue;
 
-        const prevStage = target.statStages[entry.stat] ?? 0;
-        const nextStage = getNextStatStage(prevStage, entry.stages);
+        const stat = readStatLabel(entry.stat as StatBoostTarget) as StatBoostTarget;
+        const rawStages = toFiniteNumber(entry.stages, 0);
+        if (rawStages === 0) continue;
+
+        const rawChance = toFiniteNumber(entry.chance, 100);
+        const clampedChance = Math.max(0, Math.min(100, rawChance));
+        if (clampedChance <= 0 || !(rng() * 100 < clampedChance)) continue;
+
+        const prevStage = readCombatantStage(target.statStages, stat);
+        const nextStage = getNextStatStage(prevStage, rawStages);
         const actualDelta = nextStage - prevStage;
 
         if (actualDelta === 0) {
-            const limitText = entry.stages > 0 ? "subir" : "cair";
             messages.push(
-                `${STAT_LABELS_PT[entry.stat]} de ${target.name} não pode ${limitText} mais!`
+                formatStatChangeMessage(target.name, stat, 0, rawStages)
             );
             continue;
         }
 
         const prevMult = getStatStageMultiplier(prevStage);
         const nextMult = getStatStageMultiplier(nextStage);
-        const ratio = nextMult / prevMult;
+        const ratio = prevMult !== 0 ? nextMult / prevMult : 1;
 
-        target.statStages[entry.stat] = nextStage;
-        target[entry.stat] = Math.max(1, Math.round(target[entry.stat] * ratio));
+        target.statStages[stat] = nextStage;
+        const currentStatValue = readCombatantStatValue(target, stat);
+        writeCombatantStatValue(target, stat, currentStatValue * ratio);
 
-        applied.push({ stat: entry.stat, stages: actualDelta });
-        messages.push(formatStatChangeMessage(target.name, entry.stat, actualDelta, false));
+        applied.push({
+            stat,
+            stages: actualDelta,
+            chance: clampedChance,
+        });
+        messages.push(
+            formatStatChangeMessage(target.name, stat, actualDelta, rawStages)
+        );
     }
 
     return { applied, messages };
 }
-

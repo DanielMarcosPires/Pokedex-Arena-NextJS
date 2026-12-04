@@ -6,10 +6,10 @@ export interface VignetteRenderOptions {
     height: number;
     elapsed: number;
     duration: number;
-    playerLeader?: BattleCombatant;
-    enemyLeader?: BattleCombatant;
-    playerLabel?: string;
-    enemyLabel?: string;
+    playerLeader: BattleCombatant;
+    enemyLeader: BattleCombatant;
+    playerLabel: string;
+    enemyLabel: string;
 }
 
 function easeOutCubic(t: number): number {
@@ -20,13 +20,96 @@ function easeInOutCubic(t: number): number {
     return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
+function drawLeaderCard(params: {
+    ctx: CanvasRenderingContext2D;
+    assets: AssetLoader;
+    leader: BattleCombatant | undefined;
+    playerName: string;
+    xCenter: number;
+    yCenter: number;
+    elapsed: number;
+    height: number;
+    primaryKey: string;
+    fallbackKey: string;
+    accentColor: string;
+}): void {
+    const {
+        ctx,
+        assets,
+        leader,
+        playerName,
+        xCenter,
+        yCenter,
+        elapsed,
+        height,
+        primaryKey,
+        fallbackKey,
+        accentColor,
+    } = params;
+
+    if (!leader) return;
+
+    const img = assets.getImage(primaryKey) ?? assets.getImage(fallbackKey);
+    const boxSize = Math.min(128, Math.floor(height * 0.24));
+    const cardLift = Math.sin(elapsed * 4.2) * 3;
+
+    ctx.save();
+    ctx.translate(0, cardLift);
+
+    ctx.shadowColor = accentColor;
+    ctx.shadowBlur = 16;
+
+    ctx.fillStyle = "#0b1220";
+    ctx.beginPath();
+    ctx.roundRect(
+        xCenter - boxSize / 2,
+        yCenter - boxSize / 2 - 14,
+        boxSize,
+        boxSize,
+        14
+    );
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = accentColor;
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+
+    if (img && img.complete && img.naturalWidth > 0) {
+        const pad = 10;
+        const maxW = boxSize - pad * 2;
+        const maxH = boxSize - pad * 2;
+        const scale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
+        const drawW = img.naturalWidth * scale;
+        const drawH = img.naturalHeight * scale;
+        ctx.drawImage(
+            img,
+            xCenter - drawW / 2,
+            yCenter - 14 - drawH / 2,
+            drawW,
+            drawH
+        );
+    }
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 20px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(playerName, xCenter, yCenter + boxSize / 2 + 16);
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "600 14px sans-serif";
+    ctx.fillText(leader.name, xCenter, yCenter + boxSize / 2 + 38);
+
+    ctx.restore();
+}
+
 export function renderBattleVignette(
     ctx: CanvasRenderingContext2D,
     assets: AssetLoader,
     opts: VignetteRenderOptions
 ): void {
     const { width, height, elapsed, duration, playerLeader, enemyLeader } = opts;
-    if (elapsed >= duration) return;
+    if (elapsed >= duration || duration <= 0) return;
 
     const openDuration = 0.7;
     const openStart = Math.max(0, duration - openDuration);
@@ -36,15 +119,12 @@ export function renderBattleVignette(
     const easedOpen = easeInOutCubic(openProgress);
     const slideOffset = easedOpen * (height * 0.56);
 
-    // Entrada rápida dos lados (0s -> 0.45s)
     const enterProgress = Math.min(1, elapsed / 0.45);
     const enterEase = easeOutCubic(enterProgress);
     const sideSlideIn = (1 - enterEase) * (width * 0.35);
 
-    // Pulso rítmico contínuo durante a espera até 00:05
     const pulse = 1 + Math.sin(elapsed * 8) * 0.06;
 
-    // Flash breve quando inicia a abertura
     const flashAlpha =
         openProgress > 0 && openProgress < 0.35
             ? Math.sin((openProgress / 0.35) * Math.PI) * 0.35
@@ -67,7 +147,6 @@ export function renderBattleVignette(
     ctx.fillStyle = "#131c2e";
     ctx.fillRect(0, bandTop, width, bandHeight);
 
-    // Linhas de velocidade animadas cruzando a faixa central
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, bandTop, width, bandHeight);
@@ -80,7 +159,10 @@ export function renderBattleVignette(
         const yPos = bandTop + ((i + 0.5) / streakCount) * bandHeight;
         const streakLen = 55 + (i % 3) * 35;
 
-        ctx.strokeStyle = i % 2 === 0 ? "rgba(56, 189, 248, 0.22)" : "rgba(250, 204, 21, 0.16)";
+        ctx.strokeStyle =
+            i % 2 === 0
+                ? "rgba(56, 189, 248, 0.22)"
+                : "rgba(250, 204, 21, 0.16)";
         ctx.lineWidth = i % 3 === 0 ? 2.5 : 1.5;
         ctx.beginPath();
         ctx.moveTo(rawX, yPos);
@@ -88,7 +170,6 @@ export function renderBattleVignette(
         ctx.stroke();
     }
 
-    // Feixe de luz diagonal atrás do VS
     const glowGrad = ctx.createRadialGradient(
         width * 0.5,
         height * 0.5,
@@ -105,91 +186,37 @@ export function renderBattleVignette(
 
     ctx.restore();
 
-    const drawLeaderCard = (
-        leader: BattleCombatant | undefined,
-        playerName: string,
-        xCenter: number,
-        yCenter: number,
-        primaryKey: string,
-        fallbackKey: string,
-        accentColor: string
-    ) => {
-        if (!leader) return;
-
-        const img = assets.getImage(primaryKey) ?? assets.getImage(fallbackKey);
-        const boxSize = Math.min(128, Math.floor(height * 0.24));
-        const cardLift = Math.sin(elapsed * 4.2) * 3;
-
-        ctx.save();
-        ctx.translate(0, cardLift);
-
-        // Sombra / aura externa
-        ctx.shadowColor = accentColor;
-        ctx.shadowBlur = 16;
-
-        // Moldura do perfil do Pokémon líder
-        ctx.fillStyle = "#0b1220";
-        ctx.beginPath();
-        ctx.roundRect(xCenter - boxSize / 2, yCenter - boxSize / 2 - 14, boxSize, boxSize, 14);
-        ctx.fill();
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = accentColor;
-        ctx.stroke();
-
-        ctx.shadowBlur = 0;
-
-        if (img && img.complete && img.naturalWidth > 0) {
-            const pad = 10;
-            const maxW = boxSize - pad * 2;
-            const maxH = boxSize - pad * 2;
-            const scale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
-            const drawW = img.naturalWidth * scale;
-            const drawH = img.naturalHeight * scale;
-            ctx.drawImage(
-                img,
-                xCenter - drawW / 2,
-                yCenter - 14 - drawH / 2,
-                drawW,
-                drawH
-            );
-        }
-
-        // Nome do jogador
-        ctx.fillStyle = "#f8fafc";
-        ctx.font = "bold 20px sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(playerName, xCenter, yCenter + boxSize / 2 + 16);
-
-        // Nome do Pokémon líder
-        ctx.fillStyle = "#cbd5e1";
-        ctx.font = "600 14px sans-serif";
-        ctx.fillText(leader.name, xCenter, yCenter + boxSize / 2 + 38);
-
-        ctx.restore();
-    };
-
     const leftX = width * 0.28 - sideSlideIn;
     const rightX = width * 0.72 + sideSlideIn;
     const centerY = height * 0.5;
 
-    drawLeaderCard(
-        playerLeader,
-        opts.playerLabel ?? "Jogador",
-        leftX,
-        centerY,
-        "vignette_player_leader",
-        "player_0",
-        "#38bdf8"
-    );
-    drawLeaderCard(
-        enemyLeader,
-        opts.enemyLabel ?? "Oponente",
-        rightX,
-        centerY,
-        "vignette_enemy_leader",
-        "enemy_0",
-        "#f87171"
-    );
+    drawLeaderCard({
+        ctx,
+        assets,
+        leader: playerLeader,
+        playerName: opts.playerLabel ?? "Jogador",
+        xCenter: leftX,
+        yCenter: centerY,
+        elapsed,
+        height,
+        primaryKey: "vignette_player_leader",
+        fallbackKey: "player_0",
+        accentColor: "#38bdf8",
+    });
+
+    drawLeaderCard({
+        ctx,
+        assets,
+        leader: enemyLeader,
+        playerName: opts.enemyLabel ?? "Oponente",
+        xCenter: rightX,
+        yCenter: centerY,
+        elapsed,
+        height,
+        primaryKey: "vignette_enemy_leader",
+        fallbackKey: "enemy_0",
+        accentColor: "#f87171",
+    });
 
     // Selo VS pulsante no centro
     ctx.save();
@@ -204,12 +231,17 @@ export function renderBattleVignette(
     ctx.fillText("VS", 0, 0);
     ctx.restore();
 
-    // Indicador de tempo até os 00:05
-    const secDisplay = Math.min(5, Math.floor(elapsed));
+    // Indicador de tempo
+    const maxSec = Math.max(1, Math.floor(duration));
+    const secDisplay = Math.min(maxSec, Math.max(0, Math.floor(elapsed)));
     ctx.fillStyle = "#94a3b8";
     ctx.font = "600 12px monospace";
     ctx.textAlign = "center";
-    ctx.fillText(`00:0${secDisplay}`, width * 0.5, height - 24);
+    ctx.fillText(
+        `00:${String(secDisplay).padStart(2, "0")}`,
+        width * 0.5,
+        height - 24
+    );
 
     ctx.restore();
 
@@ -223,7 +255,6 @@ export function renderBattleVignette(
     ctx.lineTo(width, height * 0.5 + slideOffset);
     ctx.stroke();
 
-    // Flash suave no início da abertura
     if (flashAlpha > 0) {
         ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha})`;
         ctx.fillRect(0, 0, width, height);
