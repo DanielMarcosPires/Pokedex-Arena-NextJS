@@ -3,14 +3,11 @@ import type {
     PartySlotSummary,
 } from "@/game/battle/BattleStats";
 import { MAX_PARTY_SIZE } from "@/game/battle/BattleStats";
-import {
-    getArenaLayout,
-    type BattleSide,
-    type RenderedMoveEffect,
-} from "@/game/battle/BattleRenderer";
+import type { RenderedMoveEffect } from "@/game/battle/BattleRenderer";
+import { remapMoveEffect as mirrorMoveEffect } from "./onlineBattleMirror";
+export { swapSideTimers } from "./onlineBattleMirror";
 import type { SimulatorRequest } from "@/game/battle/pokemonShowdownSimulator";
 import type { CanvasPokeballState } from "@/game/scenes/BattleScene";
-import type { Point2D } from "@/game/battle/Moves/MoveEffects";
 import { EMPTY_COMBATANT } from "../BattleStageView";
 
 export interface ChoiceTarget {
@@ -248,61 +245,8 @@ export function getPokeballSlots(
     });
 }
 
-export function swapSideTimers(
-    timers: Record<BattleSide, [number, number]>
-): Record<BattleSide, [number, number]> {
-    return { player: timers.enemy, enemy: timers.player };
-}
-
 export function remapMoveEffect(effect: RenderedMoveEffect): RenderedMoveEffect {
-    const layout = getArenaLayout(800, 480);
-    const hostPlayerPositions: Point2D[] = [
-        layout.playerPos,
-        { x: 800 * 0.39, y: layout.playerPos.y - 20 },
-    ];
-    const hostEnemyPositions: Point2D[] = [
-        layout.enemyPos,
-        { x: 800 * 0.62, y: layout.enemyPos.y + 42 },
-    ];
-
-    const fallbackPlayerPos: Point2D = hostPlayerPositions[0] ?? { x: 0, y: 0 };
-    const fallbackEnemyPos: Point2D = hostEnemyPositions[0] ?? { x: 0, y: 0 };
-
-    const mirroredPairs: Array<{ from: Point2D; to: Point2D }> = [
-        ...hostPlayerPositions.map((from, index) => ({
-            from,
-            to: hostEnemyPositions[index] ?? fallbackEnemyPos,
-        })),
-        ...hostEnemyPositions.map((from, index) => ({
-            from,
-            to: hostPlayerPositions[index] ?? fallbackPlayerPos,
-        })),
-    ];
-
-    const remapPoint = (point: Point2D): Point2D => {
-        let bestPair = mirroredPairs[0] ?? {
-            from: fallbackPlayerPos,
-            to: fallbackEnemyPos,
-        };
-        let bestDistance = Number.POSITIVE_INFINITY;
-
-        for (const pair of mirroredPairs) {
-            const distance =
-                (point.x - pair.from.x) ** 2 + (point.y - pair.from.y) ** 2;
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                bestPair = pair;
-            }
-        }
-
-        return { ...bestPair.to };
-    };
-
-    return {
-        ...effect,
-        from: remapPoint(effect.from),
-        to: remapPoint(effect.to),
-    };
+    return mirrorMoveEffect(effect) ?? effect;
 }
 
 export function getHpBarColor(currentHp: number, maxHp: number): string {

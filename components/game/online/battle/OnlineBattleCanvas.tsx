@@ -1,12 +1,13 @@
 "use client";
 
+import { decayCombatVisualTimers } from "@/game/battle/animations/effects/combatVisualTimers";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { BattleCenterStage } from "@/components/game/battle-hud/BattleCenterStage";
 import { BattlePerspectiveSlot } from "@/components/game/battle-hud/BattlePerspectiveSlot";
 import {
     type BattleRenderState,
-    type BattleSide,
     getBattleCanvasControlLayout,
     getBattleCanvasSwitchLayout,
     renderBattleScene,
@@ -95,7 +96,7 @@ const EMPTY_MOVE_EFFECT: BattleRenderState["activeMoveEffect"] = {
 
 type VisualTimers = Pick<
     BattleRenderState,
-    "shake" | "attackTimer" | "activeMoveEffect" | "introTimer" | "victoryElapsed"
+    "shake" | "attackTimer" | "activeMoveEffect" | "introTimer" | "victoryElapsed" | "terrainElapsed"
 >;
 
 function isInside(
@@ -132,24 +133,14 @@ function cloneVisualTimers(state: BattleRenderState): VisualTimers {
             elapsed: effect.elapsed,
             duration: effect.duration,
         },
+        terrainElapsed: state.terrainElapsed ?? 0,
         introTimer: state.introTimer > 0 ? state.introTimer : 0,
         victoryElapsed: state.victoryElapsed > 0 ? state.victoryElapsed : 0,
     };
 }
 
 function stepVisualTimers(timers: VisualTimers, delta: number): void {
-    const stepSide = (side: BattleSide) => {
-        timers.shake[side] = [
-            Math.max(0, timers.shake[side][0] - delta),
-            Math.max(0, timers.shake[side][1] - delta),
-        ];
-        timers.attackTimer[side] = [
-            Math.max(0, timers.attackTimer[side][0] - delta),
-            Math.max(0, timers.attackTimer[side][1] - delta),
-        ];
-    };
-    stepSide("player");
-    stepSide("enemy");
+    decayCombatVisualTimers(timers.shake, timers.attackTimer, delta);
 
     if (timers.activeMoveEffect.duration > 0) {
         const nextElapsed = timers.activeMoveEffect.elapsed + delta;
@@ -238,6 +229,8 @@ export function BattleStageView({
         renderState.attackTimer,
         renderState.activeMoveEffect,
         renderState.introTimer,
+        renderState.activeTerrain,
+        renderState.terrainElapsed,
         renderState.victoryElapsed,
     ]);
 
@@ -308,6 +301,9 @@ export function BattleStageView({
             const timers = timersRef.current;
 
             stepVisualTimers(timers, delta);
+            if (currentState.activeTerrain && currentState.activeTerrain !== "none") {
+                timers.terrainElapsed = (timers.terrainElapsed ?? 0) + delta;
+            }
             const hasDecisiveWinner =
                 currentState.winnerSide === "player" ||
                 currentState.winnerSide === "enemy";

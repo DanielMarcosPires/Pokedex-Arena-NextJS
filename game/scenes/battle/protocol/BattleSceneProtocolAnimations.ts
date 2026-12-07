@@ -1,3 +1,4 @@
+import { decayCombatVisualTimers } from "@/game/battle/animations/effects/combatVisualTimers";
 import { BattleSceneProtocolCombatantState } from "./BattleSceneProtocolCombatantState";
 import {
     getBattleMoveForGeneration,
@@ -419,14 +420,7 @@ export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolC
     }
 
     private decayCombatTimers(dt: number): void {
-        const sides: BattleSide[] = ["player", "enemy"];
-        for (let i = 0; i < sides.length; i += 1) {
-            const side = sides[i];
-            this.shake[side][0] = Math.max(0, this.shake[side][0] - dt);
-            this.shake[side][1] = Math.max(0, this.shake[side][1] - dt);
-            this.attackTimer[side][0] = Math.max(0, this.attackTimer[side][0] - dt);
-            this.attackTimer[side][1] = Math.max(0, this.attackTimer[side][1] - dt);
-        }
+        decayCombatVisualTimers(this.shake, this.attackTimer, dt);
     }
 
     private resolveAnimationEffects(

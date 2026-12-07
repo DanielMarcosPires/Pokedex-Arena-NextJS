@@ -50,15 +50,14 @@ export function mapParty(params: {
     const { base, summary, activeIdx, hpFallback, maxHpFallback, condByIdx } = params;
 
     return base.map((member, index) => {
-        const slot = summary.find((entry) => entry.index === index) ?? summary[index];
-        const slotObj = slot as unknown as Record<string, unknown> | undefined;
+        const slot = summary.find((entry) => entry.index === index);
         const parsed = parseHp(condByIdx.get(index));
 
         const activeMax =
             index === activeIdx ? readPositiveNumber(maxHpFallback) : null;
         const maxHp =
             (parsed && parsed.maxHp > 0 ? parsed.maxHp : null) ??
-            readPositiveNumber(slotObj?.maxHp) ??
+            readPositiveNumber(slot?.maxHp) ??
             activeMax ??
             readPositiveNumber(member.maxHp) ??
             100;
@@ -68,7 +67,7 @@ export function mapParty(params: {
         const baseHp = readNonNegativeNumber(member.currentHp ?? member.hp) ?? maxHp;
         const rawHp =
             parsed?.hp ??
-            readNonNegativeNumber(slotObj?.hp) ??
+            readNonNegativeNumber(slot?.currentHp) ??
             activeHp ??
             baseHp;
 
@@ -80,6 +79,7 @@ export function mapParty(params: {
             hp,
             maxHp,
             currentHp: hp,
+            status: slot?.status ?? member.status,
         };
     });
 }

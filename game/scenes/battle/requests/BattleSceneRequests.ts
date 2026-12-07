@@ -5,7 +5,7 @@ import {
 } from "../../../battle/pokemonShowdownSimulator";
 import { BATTLE_1V1_MUSIC } from "../../battle-scene/types";
 import type { BattleMove } from "../../../battle/BattleRules";
-import type { BattleRequestPayload } from "@/components/game/game-canvas/useBattleEngineLifecycle";
+
 
 type WinnerSide = "player" | "enemy" | "none";
 
@@ -79,16 +79,6 @@ function toRequestShape(request: SimulatorRequest): SimulatorRequestShape {
     };
 }
 
-function buildRemoteRequestPayload(
-    request: SimulatorRequestShape
-): BattleRequestPayload {
-    return {
-        teamPreview: request.teamPreview,
-        activeCount: request.active.length,
-        forceSwitchCount: request.forceSwitch.length,
-        pokemonCount: request.side.pokemon.length,
-    };
-}
 
 function toErrorInstance(err: unknown): Error {
     if (err instanceof Error) return err;
@@ -119,12 +109,9 @@ function isInvalidSwitchError(error: Error): boolean {
 export class BattleSceneRequests extends BattleSceneRequestSync {
     protected pendingRemoteOwnerChoice = "";
     protected pendingRemoteOpponentChoice = "";
-    private lastRemoteOpponentRequest: SimulatorRequestShape = {
-        active: [],
-        forceSwitch: [],
-        side: { pokemon: [] },
-        teamPreview: false,
-    };
+    private remoteRequestSequence = 0;
+    private remoteRequestPayload: SimulatorRequest | null = null;
+    private acceptedRemoteRequest = -1;
     private hasLastRemoteOpponentRequest = false;
     private flushingRemoteChoices = false;
     private manualSwitchActive = false;
@@ -144,12 +131,8 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
     protected resetSequentialOnlineTurn(): void {
         this.pendingRemoteOwnerChoice = "";
         this.pendingRemoteOpponentChoice = "";
-        this.lastRemoteOpponentRequest = {
-            active: [],
-            forceSwitch: [],
-            side: { pokemon: [] },
-            teamPreview: false,
-        };
+        this.remoteRequestPayload = null;
+        this.acceptedRemoteRequest = -1;
         this.hasLastRemoteOpponentRequest = false;
         this.flushingRemoteChoices = false;
         this.manualSwitchActive = false;
@@ -157,12 +140,11 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
 
     protected handleRemoteOpponentRequest(request: SimulatorRequest): void {
         if (!this.remoteOpponent) return;
-        const normalized = toRequestShape(request);
-        this.lastRemoteOpponentRequest = normalized;
+        this.remoteRequestPayload = { ...request, rqid: ++this.remoteRequestSequence };
         this.hasLastRemoteOpponentRequest = true;
         this.engine.events.emit(
             "battle:remote-request",
-            buildRemoteRequestPayload(normalized)
+            this.remoteRequestPayload
         );
     }
 
@@ -170,7 +152,7 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         if (!this.remoteOpponent || !this.hasLastRemoteOpponentRequest) return;
         this.engine.events.emit(
             "battle:remote-request",
-            buildRemoteRequestPayload(this.lastRemoteOpponentRequest)
+            this.remoteRequestPayload
         );
     }
 
@@ -331,7 +313,8 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         }
     }
 
-    public submitRemoteOpponentChoice(choice: string): void {
+    public submitRemoteOpponentChoice(choice: string, rqid?: number): void {
+        if (!this.remoteRequestPayload || rqid !== this.remoteRequestPayload.rqid || rqid === this.acceptedRemoteRequest) return;
         if (!this.remoteOpponent) {
             throw new Error("Esta batalha não possui um oponente remoto.");
         }
@@ -342,9 +325,8 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
             return;
         }
 
-        const currentRequest = this.hasSimulatorRequest
-            ? toRequestShape(this.simulatorRequest)
-            : DEFAULT_REQUEST_SHAPE;
+        this.acceptedRemoteRequest = rqid;
+        const currentRequest = toRequestShape(this.remoteRequestPayload);
 
         if (sanitized.indexOf("team ") === 0) {
             if (!currentRequest.teamPreview) return;

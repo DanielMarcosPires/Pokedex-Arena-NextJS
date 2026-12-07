@@ -33,6 +33,12 @@ export interface PendingPlayerSwitch {
 }
 
 export interface BattleStateEventPayload {
+    currentTurn: number;
+    activeTerrain: BattleTerrain;
+    terrainElapsed: number;
+    terrainRemainingTurns: number;
+    isDoubles: boolean;
+    activeMoveEffect: RenderedMoveEffect;
     phase: BattlePhase;
     turnPhase: BattleTurnPhases["phase"];
     moves: BattleMove[];
@@ -683,6 +689,12 @@ export abstract class BattleSceneCore {
         const attackEnemy1 = readFiniteNumber(this.attackTimer.enemy[1], 0);
 
         return {
+            currentTurn: this.currentTurn,
+            activeTerrain: this.activeTerrain,
+            terrainElapsed: this.terrainElapsed,
+            terrainRemainingTurns: this.terrainRemainingTurns,
+            isDoubles: this.isDoublesFormat,
+            activeMoveEffect: { ...this.activeMoveEffect, from: { ...this.activeMoveEffect.from }, to: { ...this.activeMoveEffect.to } },
             phase: this.phase,
             turnPhase: this.turnPhases.phase,
             moves: this.displayedMoves,

@@ -23,3 +23,16 @@ Realtime channels, so the room code is the invitation: anyone who obtains it
 can join or send messages. This is intended for casual play with friends, not
 for private or competitive matches. Never put a Supabase service-role or secret
 key in a `NEXT_PUBLIC_` variable.
+
+
+## Refactor verification checklist
+
+Before merging the online refactor, run the project build and TypeScript checks. Use two browsers running the same revision and verify:
+
+- Room creation, join, readiness, leave and rematch.
+- Singles and doubles: move selection, targeting, voluntary and forced switches, fainted slots.
+- Duplicate and stale request IDs, invalid choices and recovery.
+- HP, status, terrain, turn counter, animation perspective and victory.
+- Local battle regression and disconnect behavior.
+
+The host remains authoritative; public Supabase channels are not an authenticated battle server. These checks are pending, not completed.

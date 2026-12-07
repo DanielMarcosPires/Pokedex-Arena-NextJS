@@ -1,3 +1,4 @@
+import type { BattleTerrain } from "@/game/battle/animations/effects/TerrainEffects";
 import type { BattleMove, StatBoostTarget } from "@/game/battle/BattleRules";
 import type {
     BattleSide,
@@ -14,6 +15,10 @@ export type HudPhase =
     | "finished";
 
 export interface HudState {
+    currentTurn: number;
+    activeTerrain: BattleTerrain;
+    terrainElapsed: number;
+    terrainRemainingTurns: number;
     isDoubles: boolean;
     phase: HudPhase;
     turnPhase: BattleTurnPhase;
@@ -50,6 +55,10 @@ export const EMPTY_MOVE_EFFECT: RenderedMoveEffect = {
 };
 
 export const INITIAL_HUD: HudState = {
+    currentTurn: 0,
+    activeTerrain: "none",
+    terrainElapsed: 0,
+    terrainRemainingTurns: 0,
     isDoubles: false,
     phase: "choosing",
     turnPhase: "initial",
@@ -209,6 +218,12 @@ export function mergeHudState(prev: HudState, payload: unknown): HudState {
     if (!payload || typeof payload !== "object") return prev;
     const data = payload as Partial<HudState>;
 
+    const nonnegative = (value: unknown, fallback: number) => typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : fallback;
+    const currentTurn = nonnegative(data.currentTurn, prev.currentTurn);
+    const terrainElapsed = nonnegative(data.terrainElapsed, prev.terrainElapsed);
+    const terrainRemainingTurns = nonnegative(data.terrainRemainingTurns, prev.terrainRemainingTurns);
+    const activeTerrain = data.activeTerrain && (["none", "grassy", "electric", "misty", "psychic"] as const).includes(data.activeTerrain) ? data.activeTerrain : prev.activeTerrain;
+
     const nextIsDoubles =
         typeof data.isDoubles === "boolean" ? data.isDoubles : prev.isDoubles;
     const nextPhase = data.phase ?? prev.phase;
@@ -277,6 +292,10 @@ export function mergeHudState(prev: HudState, payload: unknown): HudState {
         typeof data.message === "string" ? data.message : prev.message;
 
     if (
+        prev.currentTurn === currentTurn &&
+        prev.activeTerrain === activeTerrain &&
+        prev.terrainElapsed === terrainElapsed &&
+        prev.terrainRemainingTurns === terrainRemainingTurns &&
         prev.isDoubles === nextIsDoubles &&
         prev.phase === nextPhase &&
         prev.turnPhase === nextTurnPhase &&
@@ -304,6 +323,10 @@ export function mergeHudState(prev: HudState, payload: unknown): HudState {
     }
 
     return {
+        currentTurn,
+        activeTerrain,
+        terrainElapsed,
+        terrainRemainingTurns,
         isDoubles: nextIsDoubles,
         phase: nextPhase,
         turnPhase: nextTurnPhase,

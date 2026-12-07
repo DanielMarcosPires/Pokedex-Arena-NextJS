@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, type RefObject } from "react";
+import { remapMoveEffect, swapSideTimers } from "./adapters/onlineBattleMirror";
 import type { BattleCombatant } from "@/game/battle/BattleStats";
 import type { HudState } from "@/components/game/battle-hud/types";
 import type {
@@ -10,7 +11,7 @@ import type {
 } from "@/game/battle/pokemonShowdownSimulator";
 import type { BattleRenderState, RenderedMoveEffect } from "@/game/battle/BattleRenderer";
 import { BattleStageView, EMPTY_COMBATANT } from "@/components/game/online/battle/OnlineBattleCanvas";
-import { buildValidatedCombatant, type ChoiceTarget } from "./typescript/onlineBattleRenderAdapter";
+import { buildValidatedCombatant, getRenderedCombatant, getPokeballSlots, type ChoiceTarget } from "./typescript/onlineBattleRenderAdapter";
 import { buildDisplayMoves, buildOnlineBattleViewModel } from "./typescript/onlineBattleViewModel";
 import { useOnlineBattleChoices } from "./typescript/useOnlineBattleChoices";
 
@@ -161,10 +162,10 @@ export function OnlineBattleView({
                 : "executing";
 
         const activeSelfHp =
-            view.activeSelf.currentHp > 0 ? view.activeSelf.currentHp : view.activeSelf.hp;
+            view.activeSelf.currentHp;
         const activeSelfMaxHp = view.activeSelf.maxHp;
         const activeFoeHp =
-            view.activeFoe.currentHp > 0 ? view.activeFoe.currentHp : view.activeFoe.hp;
+            view.activeFoe.currentHp;
         const activeFoeMaxHp = view.activeFoe.maxHp;
 
         const level = ruleset.level > 0 ? ruleset.level : 50;
@@ -197,6 +198,13 @@ export function OnlineBattleView({
             speed: view.activeFoe.speed,
         });
 
+        const selfIndexes = isGuest ? battleState.enemyActiveIndexes : battleState.playerActiveIndexes;
+        const foeIndexes = isGuest ? battleState.playerActiveIndexes : battleState.enemyActiveIndexes;
+        const selfSummary = isGuest ? battleState.enemyParty : battleState.playerParty;
+        const foeSummary = isGuest ? battleState.playerParty : battleState.enemyParty;
+        const selfSecond = selfIndexes[1] ?? -1;
+        const foeSecond = foeIndexes[1] ?? -1;
+
         return {
             width: 800,
             height: 480,
@@ -207,10 +215,10 @@ export function OnlineBattleView({
             activeEnemyIndex: view.foeIdx >= 0 ? view.foeIdx : 0,
             player: resolvedPlayer,
             enemy: resolvedEnemy,
-            playerSecond: EMPTY_COMBATANT,
-            enemySecond: EMPTY_COMBATANT,
-            activePlayerSecondIndex: -1,
-            activeEnemySecondIndex: -1,
+            playerSecond: selfSecond >= 0 ? getRenderedCombatant(view.selfParty, selfSummary, selfSecond) : EMPTY_COMBATANT,
+            enemySecond: foeSecond >= 0 ? getRenderedCombatant(view.foeParty, foeSummary, foeSecond) : EMPTY_COMBATANT,
+            activePlayerSecondIndex: selfSecond,
+            activeEnemySecondIndex: foeSecond,
             isDoubles: battleState.isDoubles,
             isGuestControl: isGuest,
             targetOptions: [],
@@ -221,20 +229,18 @@ export function OnlineBattleView({
             canvasControlsVisible: true,
             moveTargetTypes: [],
             moveTargetTypesSecond: [],
-            playerPokeballs: [],
-            enemyPokeballs: [],
-            shake: {
-                player: [battleState.shake.player[0], battleState.shake.player[1]],
-                enemy: [battleState.shake.enemy[0], battleState.shake.enemy[1]],
-            },
-            attackTimer: {
-                player: [battleState.attackTimer.player[0], battleState.attackTimer.player[1]],
-                enemy: [battleState.attackTimer.enemy[0], battleState.attackTimer.enemy[1]],
-            },
-            activeMoveEffect: resolveEffect(battleState.activeMoveEffect),
-            introTimer: 0,
-            victoryElapsed: 0,
-            winnerSide: "none",
+            playerPokeballs: getPokeballSlots(selfSummary, selfIndexes),
+            enemyPokeballs: getPokeballSlots(foeSummary, foeIndexes),
+            shake: isGuest ? swapSideTimers(battleState.shake) : battleState.shake,
+            attackTimer: isGuest ? swapSideTimers(battleState.attackTimer) : battleState.attackTimer,
+            currentTurn: battleState.currentTurn,
+            activeTerrain: battleState.activeTerrain,
+            terrainElapsed: battleState.terrainElapsed,
+            terrainRemainingTurns: battleState.terrainRemainingTurns,
+            activeMoveEffect: resolveEffect(isGuest ? remapMoveEffect(battleState.activeMoveEffect) : battleState.activeMoveEffect),
+            introTimer: battleState.introTimer,
+            victoryElapsed: battleState.victoryElapsed,
+            winnerSide: canvasPhase === "finished" ? (isGuest ? (battleState.winnerSide === "player" ? "enemy" : battleState.winnerSide === "enemy" ? "player" : "none") : battleState.winnerSide) : "none",
             controlsLocked: view.locked,
         };
     }, [battleState, isGuest, view, moves, selfName, foeName, ruleset.level]);
