@@ -21,6 +21,7 @@ export type BattleStatValues = Record<ConcreteStatKey, number>;
 export type ConcreteStatBoostMap = Record<StatBoostTarget, number>;
 
 export interface BattleCombatant {
+    uid?: string;
     hasSubstitute?: boolean;
     hp: number;
     id: string | number;
