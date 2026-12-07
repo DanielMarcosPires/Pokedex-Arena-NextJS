@@ -391,7 +391,7 @@ export function GameCanvas() {
                     if (!isActiveRoomSession(currentRoom) || currentRoom.role !== "guest") {
                         throw new Error("A conexão com a sala foi encerrada.");
                     }
-                    await currentRoom.connection.send("opponent-choice", { choice });
+                    await currentRoom.connection.send("opponent-choice", { choice, rqid: onlineBattleRequest.rqid });
                 }}
                 onReturnToRoom={handleBackToOnlineRoom}
                 onLeave={() => void leaveOnlineRoom()}
