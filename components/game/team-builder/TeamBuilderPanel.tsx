@@ -124,8 +124,8 @@ export function TeamBuilderPanel({
     });
 
     return (
-        <div className="w-full space-y-4 text-slate-100">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+        <div className="setup-builder w-full space-y-4 text-slate-100">
+            <div className="setup-builder-toolbar flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/90 p-4">
                 <div>
                     <h2 className="text-base font-bold text-white sm:text-lg">
                         Preparação da Batalha
@@ -198,7 +198,7 @@ export function TeamBuilderPanel({
                 </div>
             </div>
 
-            <div className={`grid grid-cols-1 gap-4 ${onlineMode ? "" : "lg:grid-cols-2"}`}>
+            <div className={`setup-teams grid grid-cols-1 gap-4 ${onlineMode ? "" : "lg:grid-cols-2"}`}>
                 <PartySlotsPreview
                     title="Seu Time"
                     accentClass="text-sky-300"
