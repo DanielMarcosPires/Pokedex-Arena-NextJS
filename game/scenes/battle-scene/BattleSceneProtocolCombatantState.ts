@@ -85,19 +85,13 @@ export abstract class BattleSceneProtocolCombatantState extends BattleSceneCore 
             } else {
                 this.activePlayerIndex = index;
             }
-
-            const nextPending: string[] = [];
-            for (let choiceSlot = 0; choiceSlot < this.pendingChoices.length; choiceSlot += 1) {
-                const rawChoice = readNonEmptyStr(this.pendingChoices[choiceSlot], "");
-                const match = /^switch (\d+)$/.exec(rawChoice);
-                const switchedPartyIndex = match !== null ? Number(match[1]) - 1 : -1;
-                if (choiceSlot === slot || switchedPartyIndex === index) {
-                    nextPending.push("");
-                } else {
-                    nextPending.push(rawChoice);
-                }
+            if (slot >= 0 && slot < this.forceSwitchSlots.length) {
+                this.forceSwitchSlots[slot] = false;
             }
-            this.pendingChoices = nextPending;
+
+            if (slot < this.pendingChoices.length) {
+                this.pendingChoices[slot] = "";
+            }
 
             this.updateRequestedMoves(slot);
         } else if (slot === 1) {
@@ -122,6 +116,9 @@ export abstract class BattleSceneProtocolCombatantState extends BattleSceneCore 
                 this.activePlayerSecondIndex = item.partyIndex;
             } else {
                 this.activePlayerIndex = item.partyIndex;
+            }
+            if (item.slot >= 0 && item.slot < this.forceSwitchSlots.length) {
+                this.forceSwitchSlots[item.slot] = false;
             }
         }
         this.pendingChoices = [];
@@ -215,18 +212,19 @@ export abstract class BattleSceneProtocolCombatantState extends BattleSceneCore 
         const nicknameId = toMoveId(nickname);
         const speciesId = toMoveId(detailsFirstPart);
 
-        const matchingIndexes: number[] = [];
+        const nameMatches: number[] = [];
+        const speciesMatches: number[] = [];
         for (let index = 0; index < party.length; index += 1) {
             const member = party[index];
             const matchesName = toMoveId(readNonEmptyStr(member.name, "")) === nicknameId;
             const matchesSpecies =
                 speciesId.length > 0 &&
                 toMoveId(resolveMemberSpecies(member)) === speciesId;
-            if (matchesName || matchesSpecies) {
-                matchingIndexes.push(index);
-            }
+            if (nicknameId && matchesName) nameMatches.push(index);
+            if (matchesSpecies) speciesMatches.push(index);
         }
 
+        const matchingIndexes = nameMatches.length ? nameMatches : speciesMatches;
         if (matchingIndexes.length === 0) return -1;
         if (matchingIndexes.length === 1) return matchingIndexes[0];
 
@@ -235,11 +233,29 @@ export abstract class BattleSceneProtocolCombatantState extends BattleSceneCore 
         const activeIndexes = isPlayerSide
             ? this.activePlayerIndexes
             : this.activeEnemyIndexes;
+        const otherSlotActiveIndex = this.getSlotActiveIndex(
+            isPlayerSide,
+            slot === 1 ? 0 : 1
+        );
 
         if (preferBench) {
             for (let i = 0; i < matchingIndexes.length; i += 1) {
                 const idx = matchingIndexes[i];
                 if (
+                    idx === slot &&
+                    idx !== otherSlotActiveIndex &&
+                    !containsNumber(activeIndexes, idx) &&
+                    idx >= 0 &&
+                    idx < party.length &&
+                    readFiniteNum(party[idx].currentHp, 0) > 0
+                ) {
+                    return idx;
+                }
+            }
+            for (let i = 0; i < matchingIndexes.length; i += 1) {
+                const idx = matchingIndexes[i];
+                if (
+                    idx !== otherSlotActiveIndex &&
                     !containsNumber(activeIndexes, idx) &&
                     idx >= 0 &&
                     idx < party.length &&
@@ -261,11 +277,6 @@ export abstract class BattleSceneProtocolCombatantState extends BattleSceneCore 
         if (slotActiveIndex >= 0 && containsNumber(matchingIndexes, slotActiveIndex)) {
             return slotActiveIndex;
         }
-
-        const otherSlotActiveIndex = this.getSlotActiveIndex(
-            isPlayerSide,
-            slot === 1 ? 0 : 1
-        );
 
         for (let i = 0; i < matchingIndexes.length; i += 1) {
             const idx = matchingIndexes[i];

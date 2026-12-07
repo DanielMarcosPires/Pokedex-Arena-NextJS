@@ -1,6 +1,5 @@
 import { BattleSceneTargetSelection } from "./BattleSceneTargetSelection";
 import {
-    toMoveId,
     type SimulatorRequest,
 } from "../../battle/pokemonShowdownSimulator";
 import { isFaintedCondition } from "./types";
@@ -41,95 +40,31 @@ function readNonEmptyStr(value: unknown, fallback: string): string {
     return clean.length > 0 ? clean : fallback;
 }
 
-function resolveMemberSpecies(species: string, fallbackName: string): string {
-    const trimmed = readNonEmptyStr(species, "");
-    return trimmed.length > 0 ? trimmed : readNonEmptyStr(fallbackName, "");
-}
-
 function containsNumber(list: readonly number[], target: number): boolean {
-    for (let i = 0; i < list.length; i += 1) {
-        if (list[i] === target) {
-            return true;
-        }
-    }
-    return false;
+    return list.includes(target);
 }
 
 function anyBooleanTrue(list: readonly boolean[]): boolean {
-    for (let i = 0; i < list.length; i += 1) {
-        if (Boolean(list[i])) {
-            return true;
-        }
-    }
-    return false;
+    return list.some(Boolean);
 }
 
 export abstract class BattleSceneRequestSync extends BattleSceneTargetSelection {
     protected mapRequestedPokemonByPartyIndex(
         requestedPokemonList: RequestedPokemonEntry[]
     ): Map<number, RequestedPokemonEntry> {
-        const unassignedIndexes = new Set<number>();
-        for (let i = 0; i < this.playerParty.length; i += 1) {
-            unassignedIndexes.add(i);
-        }
-
-        const byPartyIndex = new Map<number, RequestedPokemonEntry>();
-        const safeRequestedList = Array.isArray(requestedPokemonList)
-            ? requestedPokemonList
-            : [];
-        const currentActives = this.activePlayerIndexes;
-
-        for (let i = 0; i < safeRequestedList.length; i += 1) {
-            const requestedPokemon = safeRequestedList[i];
-            const safeIdent = readNonEmptyStr(requestedPokemon.ident, "");
-            const colonIndex = safeIdent.indexOf(":");
-            const rawNick =
-                colonIndex >= 0 ? safeIdent.slice(colonIndex + 1) : safeIdent;
-            const nickname = toMoveId(rawNick);
-            const safeDetails = readNonEmptyStr(requestedPokemon.details, "");
-            const rawSpecies = safeDetails.split(",")[0];
-            const species = toMoveId(rawSpecies);
-            const isRequestedActive = Boolean(requestedPokemon.active);
-
-            const matchingIndexes: number[] = [];
-            unassignedIndexes.forEach((index) => {
-                if (index < 0 || index >= this.playerParty.length) return;
-                const member = this.playerParty[index];
-                const memberSpecies = resolveMemberSpecies(member.species, member.name);
-                if (
-                    toMoveId(readNonEmptyStr(member.name, "")) === nickname ||
-                    toMoveId(memberSpecies) === species
-                ) {
-                    matchingIndexes.push(index);
-                }
-            });
-
-            const matchingActive: number[] = [];
-            const matchingBench: number[] = [];
-            for (let mIdx = 0; mIdx < matchingIndexes.length; mIdx += 1) {
-                const candidateIndex = matchingIndexes[mIdx];
-                if (containsNumber(currentActives, candidateIndex)) {
-                    matchingActive.push(candidateIndex);
-                } else {
-                    matchingBench.push(candidateIndex);
-                }
+        const result = new Map<number, RequestedPokemonEntry>();
+        const ambiguous = new Set<number>();
+        for (const entry of requestedPokemonList) {
+            const index = this.resolvePartyIndexFromRequestEntry(entry);
+            if (index < 0 || ambiguous.has(index)) continue;
+            if (result.has(index)) {
+                result.delete(index);
+                ambiguous.add(index);
+            } else {
+                result.set(index, entry);
             }
-
-            let partyIndex = -1;
-            if (isRequestedActive && matchingActive.length > 0) {
-                partyIndex = matchingActive[0];
-            } else if (!isRequestedActive && matchingBench.length > 0) {
-                partyIndex = matchingBench[0];
-            } else if (matchingIndexes.length > 0) {
-                partyIndex = matchingIndexes[0];
-            }
-
-            if (partyIndex < 0) continue;
-            byPartyIndex.set(partyIndex, requestedPokemon);
-            unassignedIndexes.delete(partyIndex);
         }
-
-        return byPartyIndex;
+        return result;
     }
 
     protected scheduleRequestPokemonSync(request: SimulatorRequest): void {
@@ -143,12 +78,8 @@ export abstract class BattleSceneRequestSync extends BattleSceneTargetSelection 
                 : [];
 
         const syncRequestPokemon = () => {
-            for (let i = 0; i < sidePokemon.length; i += 1) {
-                const pokemon = sidePokemon[i];
-                this.updatePokemonCondition(
-                    readNonEmptyStr(pokemon.ident, ""),
-                    readNonEmptyStr(pokemon.condition, "")
-                );
+            for (const [index, pokemon] of this.mapRequestedPokemonByPartyIndex(sidePokemon)) {
+                this.updateCondition(this.playerParty[index], pokemon.condition);
             }
         };
 
@@ -208,13 +139,14 @@ export abstract class BattleSceneRequestSync extends BattleSceneTargetSelection 
                 ? (rawRequested as unknown as RequestedPokemonEntry)
                 : EMPTY_REQUESTED_ENTRY;
 
-            const isActive = hasRequested
-                ? Boolean(requested.active)
-                : containsNumber(currentActives, index);
+            const isActive =
+                containsNumber(currentActives, index) ||
+                (hasRequested && Boolean(requested.active));
             const pokemonHp = readFiniteNum(pokemon.currentHp, 0);
-            const isFainted = hasRequested
-                ? isFaintedCondition(readNonEmptyStr(requested.condition, ""))
-                : pokemonHp <= 0;
+            const isFainted =
+                pokemonHp <= 0 ||
+                (hasRequested &&
+                    isFaintedCondition(readNonEmptyStr(requested.condition, "")));
 
             if (!isActive && !isFainted) {
                 availableReplacements += 1;

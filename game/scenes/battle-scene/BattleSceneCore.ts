@@ -68,6 +68,7 @@ const DEFAULT_BATTLE_RULESET: BattleRuleset = {
 const EMPTY_STAT_STAGES = createInitialStatStages();
 
 const EMPTY_COMBATANT: BattleCombatant = {
+    uid:"",
     hp: 0,
     id: "",
     name: "",
@@ -130,6 +131,7 @@ function readNonEmptyString(value: unknown, fallback: string): string {
 
 function createEmptyCombatant(): BattleCombatant {
     return {
+        uid: "",
         hp: EMPTY_COMBATANT.hp,
         id: EMPTY_COMBATANT.id,
         name: EMPTY_COMBATANT.name,
@@ -415,30 +417,34 @@ export abstract class BattleSceneCore {
         return [safePrimary];
     }
 
+    protected resolvePartyIndexFromRequestEntry(entry: unknown): number {
+        if (!isRecord(entry)) return -1;
+        const ident = readNonEmptyString(entry.ident, "");
+        const name = ident.slice(ident.indexOf(":") + 1).trim().toLowerCase();
+        if (!name) return -1;
+        const matches = this.playerParty.map((member, index) =>
+            member.name.trim().toLowerCase() === name ? index : -1
+        ).filter(index => index >= 0);
+        return matches.length === 1 ? matches[0] : -1;
+    }
+
+    protected resolvePartyIndexFromSimulatorSlot(slot: number): number {
+        if (!this.hasSimulatorRequest || !Number.isInteger(slot) || slot < 0) return -1;
+        const request = this.simulatorRequest;
+        if (!isRecord(request) || !isRecord(request.side) || !Array.isArray(request.side.pokemon)) return -1;
+        return this.resolvePartyIndexFromRequestEntry(request.side.pokemon[slot]);
+    }
+
     protected get pendingPlayerSwitches(): PendingPlayerSwitch[] {
-        if (this.phase === "executing") {
-            return [];
-        }
+        if (this.phase === "executing") return [];
         const switches: PendingPlayerSwitch[] = [];
-        const choices = Array.isArray(this.pendingChoices)
-            ? this.pendingChoices
-            : [];
-        for (let slot = 0; slot < choices.length; slot += 1) {
-            const rawChoice = choices[slot];
-            if (!hasPendingChoiceValue(rawChoice)) {
-                continue;
-            }
-            const match = /^switch (\d+)$/.exec(rawChoice.trim());
-            if (match !== null) {
-                const parsedSlotTarget = Number(match[1]) - 1;
-                if (Number.isFinite(parsedSlotTarget) && parsedSlotTarget >= 0) {
-                    switches.push({
-                        slot,
-                        partyIndex: parsedSlotTarget,
-                    });
-                }
-            }
-        }
+        this.pendingChoices.forEach((choice, slot) => {
+            if (!hasPendingChoiceValue(choice)) return;
+            const match = /^switch (\d+)$/.exec(choice.trim());
+            if (!match) return;
+            const partyIndex = this.resolvePartyIndexFromSimulatorSlot(Number(match[1]) - 1);
+            if (partyIndex >= 0) switches.push({ slot, partyIndex });
+        });
         return switches;
     }
 
