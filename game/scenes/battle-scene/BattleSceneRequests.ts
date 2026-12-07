@@ -792,16 +792,26 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         if (activeSlotCount === 0 && !anyBooleanTrue(forceSwitchFlags)) return;
 
         if (activeSlotCount > 0) {
-            this.prepareSlotsAndTurnPhase(request, requestedByPartyIndex);
+            this.prepareSlotsAndTurnPhase(
+                request,
+                requestedByPartyIndex
+            );
         } else {
             const slotCount = Math.max(1, forceSwitchFlags.length);
+
             const nextChoices: string[] = [];
+            const nextForceSwitch: boolean[] = [];
+
             for (let i = 0; i < slotCount; i += 1) {
-                const isForced =
-                    i < forceSwitchFlags.length && Boolean(forceSwitchFlags[i]);
+                const isForced = Boolean(forceSwitchFlags[i]);
+
                 nextChoices.push(isForced ? "" : "pass");
+                nextForceSwitch.push(isForced);
             }
+
             this.pendingChoices = nextChoices;
+            this.forceSwitchSlots = nextForceSwitch;
+            this.switchOnlyRequest = true;
         }
 
         const firstEmptyAfterInit = findFirstEmptyIndex(this.pendingChoices);
