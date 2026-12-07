@@ -1,4 +1,2 @@
-export function toFrontSpriteUrl(url?: string): string {
-    if (!url) return "";
-    return url.replace("/back/", "/");
-}
+// Compatibility export for existing imports.
+export * from "./rendering/spriteUtils";
