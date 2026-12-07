@@ -85,10 +85,13 @@ export abstract class BattleSceneRequestSync extends BattleSceneTargetSelection 
 
         if (this.hasPendingMoveAnimations) {
             this.deferredRequestSync = syncRequestPokemon;
+            this.hasDeferredRequestSync = true;
             return;
         }
 
         this.deferredRequestSync = NOOP_SYNC;
+        this.hasDeferredRequestSync = false;
+
         syncRequestPokemon();
     }
 

@@ -81,6 +81,29 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
     private hasTrackedPendingMove = false;
     private trackedPendingMove: QueuedMoveAnimation = createEmptyProtocolAnimation();
 
+    private setSubstituteState(
+        actor: string,
+        active: boolean
+    ): void {
+        const side = this.getSideFromActor(actor);
+        const slot = this.getActorSlot(actor);
+
+        const party = side === "player"
+            ? this.playerParty
+            : this.enemyParty;
+
+        const activeIndexes = side === "player"
+            ? this.activePlayerIndexes
+            : this.activeEnemyIndexes;
+
+        const partyIndex = activeIndexes[slot];
+        const pokemon = party[partyIndex];
+
+        if (!pokemon) return;
+
+        pokemon.hasSubstitute = active;
+    }
+
     protected syncPartyTypesForGeneration(): void {
         for (let i = 0; i < this.playerParty.length; i += 1) {
             const member = this.playerParty[i];
@@ -302,59 +325,32 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
         const isPlayer = safeActor.startsWith("p1");
 
         const applySwitch = () => {
+            this.setSubstituteState(safeActor, false);
+
             this.updateActivePokemon(
                 safeActor,
                 details,
                 condition
             );
 
-            if (isPlayer) {
-                const slot = this.getActorSlot(safeActor);
+            const latest = this.resolveLatestQueuedAnimation();
 
-                if (
-                    slot >= 0 &&
-                    slot < this.forceSwitchSlots.length
-                ) {
-                    this.forceSwitchSlots[slot] = false;
-                }
-
-                const hasForcedSwitch =
-                    this.forceSwitchSlots.some(Boolean);
-
-                if (
-                    !hasForcedSwitch &&
-                    this.deferredBattleRequest.phase === "switching"
-                ) {
-                    this.deferredBattleRequest =
-                        EMPTY_DEFERRED_REQUEST;
-
-                    this.hasDeferredBattleRequest = false;
-                }
+            if (
+                this.hasPendingMoveAnimations &&
+                latest.found &&
+                !latest.anim.completed &&
+                !latest.anim.damageResolved &&
+                !isPlayer
+            ) {
+                latest.anim.afterAnimation.push(applySwitch);
+                return;
             }
 
-            this.setBattleMessage(
-                `Vai, ${readNonEmptyStr(actorName, "Pokémon")}!`
-            );
-
-            this.emitBattleState();
-        };
-
-        const latest = this.resolveLatestQueuedAnimation();
-
-        if (
-            this.hasPendingMoveAnimations &&
-            latest.found &&
-            !latest.anim.completed &&
-            !latest.anim.damageResolved
-        ) {
-            latest.anim.afterAnimation.push(applySwitch);
-            return;
+            applySwitch();
         }
-
-        applySwitch();
     }
 
-    private resolveEventTargetAnim(
+    protected resolveEventTargetAnim(
         eventAnim: QueuedMoveAnimation,
         hasEventAnim: boolean
     ): { anim: QueuedMoveAnimation; found: boolean } {
@@ -488,11 +484,21 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                 break;
             }
             case "faint":
-                this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
-                    this.updatePokemonCondition(actor, "0 fnt");
-                    this.setBattleMessage(`${safeName} desmaiou!`);
-                    this.markForcedSwitchSlotForPlayerFaint(actor);
-                });
+                this.deferStateUpdate(
+                    targetAnim,
+                    hasTargetAnim,
+                    () => {
+                        this.setSubstituteState(actor, false);
+
+                        this.updatePokemonCondition(actor, "0 fnt");
+
+                        this.setBattleMessage(
+                            `${safeName} desmaiou!`
+                        );
+
+                        this.markForcedSwitchSlotForPlayerFaint(actor);
+                    }
+                );
                 break;
             case "-status":
                 this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
@@ -699,6 +705,34 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                     .trim()
                     .toLowerCase();
 
+                if (
+                    command === "-activate" &&
+                    effect === "substitute"
+                ) {
+                    const tookDamage = parts.includes("[damage]");
+
+                    this.deferStateUpdate(
+                        targetAnim,
+                        hasTargetAnim,
+                        () => {
+                            if (tookDamage) {
+                                const side = this.getSideFromActor(actor);
+                                const slot = this.getActorSlot(actor);
+
+                                this.shake[side][slot] = 0.42;
+                            }
+
+                            this.setBattleMessage(
+                                tookDamage
+                                    ? `O substituto de ${safeName} recebeu o ataque!`
+                                    : `O substituto protegeu ${safeName}!`
+                            );
+                        }
+                    );
+
+                    break;
+                }
+
                 const messages: Record<string, string> = {
                     protect: `${safeName} se protegeu!`,
                     detect: `${safeName} se protegeu!`,
@@ -726,6 +760,33 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                         }
                     );
                 }
+
+                break;
+            }
+            case "-start":
+            case "-end": {
+                const effect = readPartAt(parts, 3)
+                    .replace(/^move:\s*/i, "")
+                    .trim()
+                    .toLowerCase();
+
+                if (effect !== "substitute") break;
+
+                const active = command === "-start";
+
+                this.deferStateUpdate(
+                    targetAnim,
+                    hasTargetAnim,
+                    () => {
+                        this.setSubstituteState(actor, active);
+
+                        this.setBattleMessage(
+                            active
+                                ? `${safeName} criou um substituto!`
+                                : `O substituto de ${safeName} desapareceu!`
+                        );
+                    }
+                );
 
                 break;
             }

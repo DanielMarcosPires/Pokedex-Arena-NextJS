@@ -512,7 +512,7 @@ export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolC
         const syncFn = this.hasDeferredRequestSync
             ? this.deferredRequestSync
             : NOOP_DEFERRED_SYNC;
-        this.deferredRequestSync = NOOP_DEFERRED_SYNC;
+
         this.hasDeferredRequestSync = false;
         syncFn();
 
