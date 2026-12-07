@@ -3,15 +3,15 @@ import { EventBus } from "./EventBus";
 import { Renderer } from "../graphics/Renderer";
 import { InputManager } from "../input/InputManager";
 import type { BattleStateEventPayload } from "@/game/scenes/battle-scene/BattleSceneCore";
-import type { BattleRequestPayload } from "@/components/game/game-canvas/useBattleEngineLifecycle";
+import type { SimulatorRequest } from "@/game/battle/pokemonShowdownSimulator";
 
 export type EngineEvents = {
     "battle:state": BattleStateEventPayload;
-    "battle:remote-request": BattleRequestPayload;
+    "battle:remote-request": SimulatorRequest;
     "battle:manual-switch-request": Record<string, boolean>;
     [eventName: string]:
         | BattleStateEventPayload
-        | BattleRequestPayload
+        | SimulatorRequest
         | Record<string, boolean>;
 };
 
