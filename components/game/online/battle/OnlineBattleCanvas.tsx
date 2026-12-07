@@ -375,6 +375,8 @@ export function BattleStageView({
     }, [assetsReady]);
 
     function handlePointerDown(event: PointerEvent<HTMLCanvasElement>): void {
+        if (!event.isPrimary || event.button !== 0) return;
+        if (event.cancelable) event.preventDefault();
         const { renderState: currentState, controls: currentControls } =
             latestRef.current;
         const isSwitchingPhase = currentState.phase === "switching";
