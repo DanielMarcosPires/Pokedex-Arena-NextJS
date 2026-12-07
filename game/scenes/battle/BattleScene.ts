@@ -683,6 +683,8 @@ export class BattleScene extends BattleSceneRequests implements Scene {
     }
 
     private handleCanvasPointer = (event: PointerEvent): void => {
+        if (!event.isPrimary || event.button !== 0) return;
+        if (event.cancelable) event.preventDefault();
         if (this.phase === "executing") return;
 
         const target = event.currentTarget;
