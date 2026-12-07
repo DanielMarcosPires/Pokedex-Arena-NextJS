@@ -35,13 +35,14 @@ export function BattleCenterStage({
     return (
         <BattlefieldProvider perspective={perspective} isSwitching={isSwitching}>
             <div className={`flex min-w-0 flex-col gap-3 ${className}`}>
-                <div className="relative flex h-[calc(100dvh-5.5rem)] min-h-105 w-full items-center justify-center overflow-hidden rounded border border-slate-700 bg-slate-900">
+                <p className="battle-rotate-hint" role="status">Gire o celular para jogar na horizontal.</p>
+                <div className="battle-canvas-frame relative flex w-full items-center justify-center overflow-hidden rounded border border-slate-700 bg-slate-900">
                     <canvas
                         ref={canvasRef}
                         width={800}
                         height={480}
                         onPointerDown={onPointerDown}
-                        className="block h-full w-full touch-manipulation cursor-pointer object-contain"
+                        className="block h-full w-full touch-none select-none cursor-pointer object-contain"
                     />
                     {loading && (
                         <div className="absolute inset-0 flex items-center justify-center bg-slate-950/75 text-sm text-slate-200">
