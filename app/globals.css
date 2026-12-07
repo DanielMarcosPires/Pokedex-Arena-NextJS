@@ -46,3 +46,37 @@ body {
   .battle-mobile-stage .battle-canvas-frame { width: min(100%, calc((100dvh - 44px) * 5 / 3)); max-height: calc(100dvh - 44px); margin-inline: auto; border: 0; border-radius: 0; }
   .battle-mobile-stage .battle-canvas-frame canvas { touch-action: none; }
 }
+
+/* Compact team preparation on short landscape displays, including DevTools. */
+@media (orientation: landscape) and (max-height: 600px) {
+  .game-page:has(.game-setup) { padding: 6px 8px; }
+  .game-setup, .setup-builder { --tw-space-y-reverse: 0; }
+  .game-setup > :not(:last-child), .setup-builder > :not(:last-child) { margin-block-end: 6px; }
+  .setup-header { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap: 2px 12px; padding: 8px 12px; align-items: center; }
+  .setup-header > p:first-child { font-size: 10px; grid-column: 1; }
+  .setup-header h1 { font-size: 18px; line-height: 1.2; margin: 0; grid-column: 1; }
+  .setup-header > p:nth-of-type(2) { display: none; }
+  .setup-modes { grid-column: 2; grid-row: 1 / span 2; grid-template-columns: repeat(2,minmax(0,1fr)); margin: 0; gap: 6px; }
+  .setup-modes button { padding: 6px 8px; min-height: 44px; font-size: 12px; }
+  .setup-modes button span + span { display: none; }
+  .setup-rules { padding: 6px 8px; gap: 8px; }
+  .setup-rules select, .setup-rules input { padding: 4px 8px; min-height: 36px; }
+  .setup-builder-toolbar { padding: 6px 8px; gap: 6px; }
+  .setup-builder-toolbar h2 { font-size: 14px; }
+  .setup-builder-toolbar button { min-height: 40px; padding: 5px 9px; }
+  .setup-teams { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+  .setup-teams > :only-child { grid-column: 1 / -1; }
+  .setup-party { min-width: 0; padding: 6px; }
+  .setup-party > div:first-child { margin-bottom: 4px; }
+  .setup-party > div:nth-child(2) { margin-bottom: 6px; }
+  .setup-slots { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; }
+  .setup-slot { min-height: 80px; padding: 4px; gap: 2px; }
+  .setup-slot .setup-sprite { width: 48px; height: 48px; }
+  .setup-slot svg { width: 22px; height: 22px; margin-bottom: 2px; }
+  .setup-slot span { font-size: 10px; }
+  .setup-slot button { min-height: 32px; }
+}
+@media (orientation: landscape) and (max-height: 600px) and (max-width: 560px) {
+  .setup-header, .setup-teams { grid-template-columns: minmax(0,1fr); }
+  .setup-modes { grid-column: 1; grid-row: auto; }
+}
