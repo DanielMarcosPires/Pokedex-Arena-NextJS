@@ -147,6 +147,7 @@ export function GameCanvas() {
     const [onlineBattleRequest, setOnlineBattleRequest] =
         useState<BattleRequestPayload>(EMPTY_BATTLE_REQUEST);
 
+    const [showOnlineLobby, setShowOnlineLobby] = useState(false);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [isManualSwitchModalOpen, setIsManualSwitchModalOpen] = useState(false);
@@ -455,7 +456,22 @@ export function GameCanvas() {
     }
 
     return (
-        <div className="w-full space-y-3 px-4 sm:px-6">
+        <div className="mx-auto w-full max-w-7xl space-y-4 text-slate-100">
+            <header className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6">
+                <p className="text-xs font-bold tracking-widest text-sky-400 uppercase">PokéArena / Battle simulator</p>
+                <h1 className="mt-2 text-2xl font-black tracking-tight text-white sm:text-3xl">Prepare sua batalha</h1>
+                <p className="mt-1 text-sm text-slate-400">Monte sua equipe e desafie um adversário.</p>
+                <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                    <button type="button" disabled={isConnectedSession || roomBusy} aria-pressed={!showOnlineLobby && !isConnectedSession} onClick={() => setShowOnlineLobby(false)} className={`rounded-xl border p-4 text-left transition disabled:opacity-50 ${!showOnlineLobby && !isConnectedSession ? "border-sky-400 bg-sky-950/50" : "border-slate-700 bg-slate-950/50 hover:border-sky-400"}`}>
+                        <span className="block font-bold text-sky-300">Batalha local</span>
+                        <span className="mt-1 block text-xs text-slate-400">Enfrente o computador</span>
+                    </button>
+                    <button type="button" aria-pressed={showOnlineLobby || isConnectedSession} onClick={() => setShowOnlineLobby(true)} className={`rounded-xl border p-4 text-left transition ${showOnlineLobby || isConnectedSession ? "border-violet-400 bg-violet-950/40" : "border-slate-700 bg-slate-950/50 hover:border-violet-400"}`}>
+                        <span className="block font-bold text-violet-300">Batalha online</span>
+                        <span className="mt-1 block text-xs text-slate-400">Desafie seus amigos</span>
+                    </button>
+                </div>
+            </header>
             <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3">
                 <label className="flex flex-col gap-1 text-xs font-semibold text-slate-300">
                     Geração
@@ -529,6 +545,7 @@ export function GameCanvas() {
                 </span>
             </div>
 
+            <div hidden={!showOnlineLobby && !isConnectedSession && !roomBusy}>
             <OnlineRoomPanel
                 roomCode={
                     isConnectedSession ? resolveNullableText(session.code, "") : ""
@@ -554,6 +571,7 @@ export function GameCanvas() {
                 onSettingsChange={handleRoomSettingsChange}
                 onStart={() => void startOnlineBattle()}
             />
+            </div>
 
             <TeamBuilderPanel
                 pool={teamState.availablePool}
