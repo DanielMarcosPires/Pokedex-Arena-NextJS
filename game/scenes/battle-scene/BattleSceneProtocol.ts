@@ -333,21 +333,42 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                 condition
             );
 
-            const latest = this.resolveLatestQueuedAnimation();
+            if (isPlayer) {
+                const slot = this.getActorSlot(safeActor);
 
-            if (
-                this.hasPendingMoveAnimations &&
-                latest.found &&
-                !latest.anim.completed &&
-                !latest.anim.damageResolved &&
-                !isPlayer
-            ) {
-                latest.anim.afterAnimation.push(applySwitch);
-                return;
+                if (slot >= 0 && slot < this.forceSwitchSlots.length) {
+                    this.forceSwitchSlots[slot] = false;
+                }
+
+                if (
+                    !this.forceSwitchSlots.some(Boolean) &&
+                    this.deferredBattleRequest.phase === "switching"
+                ) {
+                    this.deferredBattleRequest = EMPTY_DEFERRED_REQUEST;
+                    this.hasDeferredBattleRequest = false;
+                }
             }
 
-            applySwitch();
+            this.setBattleMessage(
+                `Vai, ${readNonEmptyStr(actorName, "Pokémon")}!`
+            );
+
+            this.emitBattleState();
+        };
+
+        const latest = this.resolveLatestQueuedAnimation();
+
+        if (
+            this.hasPendingMoveAnimations &&
+            latest.found &&
+            !latest.anim.completed &&
+            !latest.anim.damageResolved
+        ) {
+            latest.anim.afterAnimation.push(applySwitch);
+            return;
         }
+
+        applySwitch();
     }
 
     protected resolveEventTargetAnim(
