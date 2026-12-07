@@ -5,13 +5,23 @@ import { InputManager } from "../input/InputManager";
 import type { BattleStateEventPayload } from "@/game/scenes/battle-scene/BattleSceneCore";
 import type { SimulatorRequest } from "@/game/battle/pokemonShowdownSimulator";
 
+export type BattleAudioEvent =
+    | { kind: "hit"; effectiveness: number }
+    | { kind: "move"; moveId: string };
+
+export type TestConfirmEvent = { x: number; y: number };
+
 export type EngineEvents = {
+    "battle:audio": BattleAudioEvent;
+    "test:confirm": TestConfirmEvent;
     "battle:state": BattleStateEventPayload;
     "battle:remote-request": SimulatorRequest;
     "battle:manual-switch-request": Record<string, boolean>;
     [eventName: string]:
         | BattleStateEventPayload
         | SimulatorRequest
+        | BattleAudioEvent
+        | TestConfirmEvent
         | Record<string, boolean>;
 };
 
