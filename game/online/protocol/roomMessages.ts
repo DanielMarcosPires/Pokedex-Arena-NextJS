@@ -35,6 +35,7 @@ interface GuestReadyPayload {
 }
 
 interface OpponentChoicePayload {
+    rqid: number;
     choice: string;
 }
 
@@ -296,7 +297,7 @@ export async function dispatchRoomMessage(
         const validSender = room.opponent.connected
             ? senderId === room.opponent.id
             : senderId.length > 0;
-        if (!validSender || !data || typeof data.choice !== "string") return;
+        if (!validSender || !data || typeof data.choice !== "string" || !Number.isSafeInteger(data.rqid) || data.rqid <= 0) return;
 
         if (!room.opponent.connected && senderId.length > 0) {
             h.updateRoom((cur) =>
@@ -316,9 +317,7 @@ export async function dispatchRoomMessage(
         const sceneState = h.getSceneState();
         if (sceneState.active) {
             h.setPendingGuestChoice("");
-            sceneState.scene.submitRemoteOpponentChoice(data.choice);
-        } else {
-            h.setPendingGuestChoice(data.choice);
+            sceneState.scene.submitRemoteOpponentChoice(data.choice, data.rqid);
         }
         return;
     }
