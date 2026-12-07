@@ -541,9 +541,16 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                 );
                 break;
             case "-immune":
-                this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
-                    this.setBattleMessage("Não teve efeito!");
-                });
+                this.deferStateUpdate(
+                    targetAnim,
+                    hasTargetAnim,
+                    () => {
+                        this.setBattleMessage(
+                            `Não afetou ${safeName}!`
+                        );
+                    }
+                );
+
                 break;
             case "-crit":
                 this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
@@ -577,11 +584,24 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                 });
                 break;
             case "-miss":
-                this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
-                    this.setBattleMessage(
-                        `${safeName} errou o ataque!`
-                    );
-                });
+                const target = readPartAt(parts, 3);
+
+                const targetName = target
+                    .replace(/^p[12][a-z]?:\s*/i, "")
+                    .trim();
+
+                this.deferStateUpdate(
+                    targetAnim,
+                    hasTargetAnim,
+                    () => {
+                        this.setBattleMessage(
+                            targetName
+                                ? `${targetName} evitou o ataque!`
+                                : `${safeName} errou o ataque!`
+                        );
+                    }
+                );
+
                 break;
 
             case "-fail":
@@ -669,6 +689,44 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                         `${safeName} não conseguiu atacar!`
                     );
                 });
+                break;
+            }
+            case "-activate":
+            case "-singleturn":
+            case "-singlemove": {
+                const effect = readPartAt(parts, 3)
+                    .replace(/^move:\s*/i, "")
+                    .trim()
+                    .toLowerCase();
+
+                const messages: Record<string, string> = {
+                    protect: `${safeName} se protegeu!`,
+                    detect: `${safeName} se protegeu!`,
+                    endure: `${safeName} resistiu ao ataque!`,
+                    "king's shield": `${safeName} se protegeu!`,
+                    "spiky shield": `${safeName} se protegeu com espinhos!`,
+                    "baneful bunker": `${safeName} se protegeu!`,
+                    "obstruct": `${safeName} bloqueou o ataque!`,
+                    "silk trap": `${safeName} se protegeu com uma teia!`,
+                    "burning bulwark": `${safeName} se protegeu!`,
+                    "wide guard": `${safeName} protegeu sua equipe!`,
+                    "quick guard": `${safeName} protegeu sua equipe!`,
+                    "magic coat": `${safeName} utilizou uma barreira mágica!`,
+                    "destiny bond": `${safeName} está tentando levar o adversário consigo!`,
+                };
+
+                const message = messages[effect];
+
+                if (message) {
+                    this.deferStateUpdate(
+                        targetAnim,
+                        hasTargetAnim,
+                        () => {
+                            this.setBattleMessage(message);
+                        }
+                    );
+                }
+
                 break;
             }
         }
