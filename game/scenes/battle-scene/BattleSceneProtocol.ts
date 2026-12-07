@@ -140,6 +140,7 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
     }
 
     protected handleSimulatorProtocol(chunk: string): void {
+        console.log("[BATTLE PROTOCOL]", chunk);
         let latestMoveAnim: QueuedMoveAnimation = this.hasTrackedPendingMove
             ? this.trackedPendingMove
             : this.hasTrackedCurrentMove
@@ -256,27 +257,24 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
         hasAnim: boolean,
         effect: () => void
     ): void {
-        if (this.moveAnimationQueue.length > 0) {
-            const tailAnim = this.moveAnimationQueue[this.moveAnimationQueue.length - 1];
-            if (!tailAnim.completed) {
-                tailAnim.afterAnimation.push(effect);
-                return;
+        if (hasAnim) {
+            if (!anim.completed && !anim.damageResolved) {
+                anim.afterAnimation.push(effect);
+            } else {
+                effect();
             }
-        }
 
-        const animIsActive =
-            hasAnim && !anim.completed && !anim.damageResolved;
-        if (animIsActive) {
-            anim.afterAnimation.push(effect);
             return;
         }
 
-        const currentIsActive =
-            this.hasActiveMoveAnimation &&
-            !this.activeMoveAnimation.completed &&
-            !this.activeMoveAnimation.damageResolved;
-        if (currentIsActive) {
-            this.activeMoveAnimation.afterAnimation.push(effect);
+        const latest = this.resolveLatestQueuedAnimation();
+
+        if (
+            latest.found &&
+            !latest.anim.completed &&
+            !latest.anim.damageResolved
+        ) {
+            latest.anim.afterAnimation.push(effect);
             return;
         }
 
@@ -346,7 +344,8 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
         if (
             this.hasPendingMoveAnimations &&
             latest.found &&
-            !latest.anim.completed
+            !latest.anim.completed &&
+            !latest.anim.damageResolved
         ) {
             latest.anim.afterAnimation.push(applySwitch);
             return;
@@ -390,6 +389,8 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
         switch (command) {
             case "-damage":
             case "-heal": {
+                const previousEffectCount =
+                    targetAnim.afterAnimation.length;
                 const effectiveness = hasTargetAnim
                     ? readFiniteNum(targetAnim.nextDamageEffectiveness, 1)
                     : 1;
@@ -400,14 +401,17 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                 this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
                     const conditionText = readPartAt(parts, 3);
                     this.updatePokemonCondition(actor, conditionText);
+
                     if (command === "-heal") {
                         this.setBattleMessage(`${safeName} recuperou HP.`);
                         return;
                     }
+
                     const side = this.getSideFromActor(actor);
                     const slot = this.getActorSlot(actor);
                     this.shake[side][slot] = 0.42;
                     this.setBattleMessage(`${safeName} sofreu dano!`);
+
                     if (
                         conditionText.indexOf("0 fnt") >= 0 ||
                         conditionText.indexOf("0/") === 0
@@ -419,6 +423,17 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                         kind: "hit",
                         effectiveness,
                     });
+                    if (
+                        command === "-damage" &&
+                        hasTargetAnim &&
+                        targetAnim.afterAnimation.length > previousEffectCount
+                    ) {
+                        targetAnim.impactBoundaries ??= [];
+
+                        targetAnim.impactBoundaries.push(
+                            targetAnim.afterAnimation.length
+                        );
+                    }
                 });
                 break;
             }
@@ -511,6 +526,101 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                     this.setBattleMessage("A batalha terminou empatada.");
                 });
                 break;
+            case "-miss":
+                this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
+                    this.setBattleMessage(
+                        `${safeName} errou o ataque!`
+                    );
+                });
+                break;
+
+            case "-fail":
+                this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
+                    this.setBattleMessage("Mas falhou!");
+                });
+                break;
+
+            case "-notarget":
+                this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
+                    this.setBattleMessage("Não havia um alvo disponível!");
+                });
+                break;
+
+            case "-prepare":
+                this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
+                    const moveName = readPartAt(parts, 3);
+
+                    this.setBattleMessage(
+                        `${safeName} está preparando ${moveName}!`
+                    );
+                });
+                break;
+
+            case "-mustrecharge":
+                this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
+                    this.setBattleMessage(
+                        `${safeName} precisa recarregar!`
+                    );
+                });
+                break;
+
+            case "-hitcount": {
+                const hits = Number(readPartAt(parts, 3));
+
+                if (
+                    hasTargetAnim &&
+                    !targetAnim.damageResolved &&
+                    Number.isInteger(hits) &&
+                    hits > 1 &&
+                    targetAnim.impactBoundaries?.length === hits
+                ) {
+                    targetAnim.multiHit = true;
+
+                    targetAnim.totalDuration +=
+                        (hits - 1) * 0.45;
+                }
+
+                this.deferStateUpdate(
+                    targetAnim,
+                    hasTargetAnim,
+                    () => {
+                        this.setBattleMessage(
+                            `Atingiu ${hits} vezes!`
+                        );
+                    }
+                );
+
+                console.log("[MULTI HIT DEBUG]", {
+                    move: targetAnim.move.name,
+                    hits,
+                    hasTargetAnim,
+                    multiHit: targetAnim.multiHit,
+                    boundaries: targetAnim.impactBoundaries,
+                    damageResolved: targetAnim.damageResolved,
+                    effects: targetAnim.afterAnimation.length,
+                });
+                break;
+            }
+
+            case "cant": {
+                const reason = readPartAt(parts, 3);
+
+                const messages: Record<string, string> = {
+                    par: `${safeName} está paralisado!`,
+                    slp: `${safeName} está dormindo!`,
+                    frz: `${safeName} está congelado!`,
+                    flinch: `${safeName} recuou!`,
+                    recharge: `${safeName} está recarregando!`,
+                };
+
+                this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
+                    this.setBattleMessage(
+                        messages[reason] ??
+                        `${safeName} não conseguiu atacar!`
+                    );
+                });
+                break;
+            }
         }
     }
 

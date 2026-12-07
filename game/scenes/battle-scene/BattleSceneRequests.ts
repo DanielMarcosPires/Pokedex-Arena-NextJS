@@ -466,12 +466,8 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
             ? toRequestShape(this.simulatorRequest)
             : DEFAULT_REQUEST_SHAPE;
 
-        if (
-            this.isCombatantFainted(this.player) ||
-            this.isCombatantFainted(this.choosingPokemon)
-        ) {
+        if (this.isCombatantFainted(this.choosingPokemon)) {
             this.syncForcedSwitchPhaseIfNeeded(currentRequest);
-            this.phase = "switching";
             this.emitBattleState();
             return;
         }
@@ -696,16 +692,19 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         const isTeamPreview = currentRequest.teamPreview;
         this.manualSwitchActive = false;
 
-        if (!isTeamPreview && choice.indexOf("move ") === 0) {
-            if (
-                this.isCombatantFainted(this.player) ||
-                this.isCombatantFainted(this.choosingPokemon) ||
-                this.syncForcedSwitchPhaseIfNeeded(currentRequest)
-            ) {
-                this.phase = "switching";
-                this.emitBattleState();
-                return;
-            }
+        const hasMoveChoice = choice
+            .split(",")
+            .some(command =>
+                command.trim().startsWith("move ")
+            );
+
+        if (
+            !isTeamPreview &&
+            hasMoveChoice &&
+            this.syncForcedSwitchPhaseIfNeeded(currentRequest)
+        ) {
+            this.emitBattleState();
+            return;
         }
 
         if (this.remoteOpponent && !isTeamPreview) {
@@ -756,6 +755,14 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.simulatorRequest = request;
 
         this.hasSimulatorRequest = true;
+
+        console.log("[BATTLE REQUEST]", {
+            generation: this.ruleset.generation,
+            phase: this.phase,
+            active: request.active,
+            forceSwitch: request.forceSwitch,
+            request,
+        });
 
         const requestShape = toRequestShape(request);
 
@@ -953,13 +960,12 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
             ? toRequestShape(this.simulatorRequest)
             : DEFAULT_REQUEST_SHAPE;
         if (choice.indexOf("move ") === 0) {
-            if (
-                this.isCombatantFainted(this.player) ||
-                this.isCombatantFainted(this.choosingPokemon) ||
-                this.syncForcedSwitchPhaseIfNeeded(currentRequest)
-            ) {
-                this.phase = "switching";
+            if (this.syncForcedSwitchPhaseIfNeeded(currentRequest)) {
                 this.emitBattleState();
+                return;
+            }
+
+            if (this.isCombatantFainted(this.choosingPokemon)) {
                 return;
             }
         }

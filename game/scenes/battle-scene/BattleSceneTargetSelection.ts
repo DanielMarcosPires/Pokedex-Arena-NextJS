@@ -15,10 +15,6 @@ interface CandidateTarget {
     partyIndex: number;
 }
 
-function readFiniteNum(value: unknown, fallback: number): number {
-    return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
 function readNonEmptyStr(value: unknown, fallback: string): string {
     if (typeof value !== "string") {
         return fallback;
@@ -56,17 +52,11 @@ export abstract class BattleSceneTargetSelection extends BattleSceneProtocol {
         }
 
         const slotRequest =
-            requestActive.length > 0
-                ? this.currentRequestSlot >= 0 &&
-                  this.currentRequestSlot < requestActive.length
-                    ? requestActive[this.currentRequestSlot]
-                    : requestActive[0]
-                : null;
+            requestActive[this.currentRequestSlot] ?? null;
 
-        const slotMoves =
-            slotRequest !== null && Array.isArray(slotRequest.moves)
-                ? slotRequest.moves
-                : [];
+        const slotMoves = Array.isArray(slotRequest?.moves)
+            ? slotRequest.moves
+            : [];
 
         const rawTargetFromRequest =
             moveIndex >= 0 && moveIndex < slotMoves.length
@@ -91,12 +81,10 @@ export abstract class BattleSceneTargetSelection extends BattleSceneProtocol {
         const moveTarget = rawTarget.length > 0 ? rawTarget : "normal";
         const allies = this.getAliveSlots(
             this.playerParty,
-            this.activePlayerIndexes,
             true
         );
         const foes = this.getAliveSlots(
             this.enemyParty,
-            this.activeEnemyIndexes,
             false
         );
         const targets = this.buildTargetsForMove(
@@ -146,95 +134,48 @@ export abstract class BattleSceneTargetSelection extends BattleSceneProtocol {
 
     private getAliveSlots(
         party: readonly BattleCombatant[],
-        activeIndexes: readonly number[],
         isPlayerSide: boolean
     ): ActiveSlotEntry[] {
+        const activeIndexes = isPlayerSide
+            ? [
+                this.activePlayerIndex,
+                this.activePlayerSecondIndex,
+            ]
+            : [
+                this.activeEnemyIndex,
+                this.activeEnemySecondIndex,
+            ];
+
         const entries: ActiveSlotEntry[] = [];
-        const usedPartyIndexes: number[] = [];
-        const candidateIndexes: number[] = [];
+        const usedIndexes = new Set<number>();
 
-        for (let i = 0; i < activeIndexes.length; i += 1) {
-            candidateIndexes.push(readFiniteNum(activeIndexes[i], -1));
-        }
-
-        if (candidateIndexes.length < 2) {
-            const primary = isPlayerSide
-                ? readFiniteNum(this.activePlayerIndex, 0)
-                : readFiniteNum(this.activeEnemyIndex, 0);
-            const secondary = isPlayerSide
-                ? readFiniteNum(this.activePlayerSecondIndex, 1)
-                : readFiniteNum(this.activeEnemySecondIndex, 1);
-
-            if (candidateIndexes.length === 0) {
-                candidateIndexes.push(primary);
-                if (secondary !== primary && secondary >= 0 && secondary < party.length) {
-                    candidateIndexes.push(secondary);
-                } else if (party.length > 1 && primary !== 1) {
-                    candidateIndexes.push(1);
-                }
-            } else if (
-                secondary >= 0 &&
-                secondary < party.length &&
-                secondary !== candidateIndexes[0]
+        activeIndexes.forEach((partyIndex, slot) => {
+            if (
+                !Number.isInteger(partyIndex) ||
+                partyIndex < 0 ||
+                partyIndex >= party.length ||
+                usedIndexes.has(partyIndex)
             ) {
-                candidateIndexes.push(secondary);
-            } else if (party.length > 1) {
-                for (let fallbackIdx = 0; fallbackIdx < party.length; fallbackIdx += 1) {
-                    if (
-                        fallbackIdx !== candidateIndexes[0] &&
-                        readFiniteNum(party[fallbackIdx].currentHp, 0) > 0
-                    ) {
-                        candidateIndexes.push(fallbackIdx);
-                        break;
-                    }
-                }
-            }
-        }
-
-        for (let slot = 0; slot < candidateIndexes.length; slot += 1) {
-            let partyIndex = candidateIndexes[slot];
-
-            if (partyIndex < 0 || partyIndex >= party.length) {
-                continue;
-            }
-
-            let alreadyUsed = false;
-            for (let i = 0; i < usedPartyIndexes.length; i += 1) {
-                if (usedPartyIndexes[i] === partyIndex) {
-                    alreadyUsed = true;
-                    break;
-                }
-            }
-
-            if (alreadyUsed) {
-                for (let alt = 0; alt < party.length; alt += 1) {
-                    let altUsed = false;
-                    for (let j = 0; j < usedPartyIndexes.length; j += 1) {
-                        if (usedPartyIndexes[j] === alt) {
-                            altUsed = true;
-                            break;
-                        }
-                    }
-                    if (!altUsed && readFiniteNum(party[alt].currentHp, 0) > 0) {
-                        partyIndex = alt;
-                        alreadyUsed = false;
-                        break;
-                    }
-                }
+                return;
             }
 
             const combatant = party[partyIndex];
-            if (readFiniteNum(combatant.currentHp, 0) <= 0) {
-                continue;
+
+            if (combatant.currentHp <= 0) {
+                return;
             }
 
-            usedPartyIndexes.push(partyIndex);
+            usedIndexes.add(partyIndex);
+
             entries.push({
                 slot,
                 partyIndex,
-                name: readNonEmptyStr(combatant.name, "Pokémon"),
+                name: readNonEmptyStr(
+                    combatant.name,
+                    "Pokémon"
+                ),
             });
-        }
+        });
 
         return entries;
     }
@@ -245,53 +186,47 @@ export abstract class BattleSceneTargetSelection extends BattleSceneProtocol {
         allies: readonly ActiveSlotEntry[],
         foes: readonly ActiveSlotEntry[]
     ): CandidateTarget[] {
-        const foeTargets: CandidateTarget[] = [];
-        for (let i = 0; i < foes.length; i += 1) {
-            const foe = foes[i];
-            foeTargets.push({
+        const foeTargets: CandidateTarget[] = foes.map(
+            (foe) => ({
                 loc: foe.slot + 1,
                 name: foe.name,
                 side: "enemy",
                 partyIndex: foe.partyIndex,
-            });
-        }
+            })
+        );
 
-        const allAllyTargets: CandidateTarget[] = [];
-        const otherAllyTargets: CandidateTarget[] = [];
-        for (let i = 0; i < allies.length; i += 1) {
-            const ally = allies[i];
-            const mapped: CandidateTarget = {
+        const allyTargets: CandidateTarget[] = allies.map(
+            (ally) => ({
                 loc: -(ally.slot + 1),
                 name: ally.name,
                 side: "player",
                 partyIndex: ally.partyIndex,
-            };
-            allAllyTargets.push(mapped);
-            if (ally.slot !== actorSlot) {
-                otherAllyTargets.push(mapped);
-            }
-        }
+            })
+        );
 
-        switch (moveTarget) {
+        const otherAllyTargets = allyTargets.filter(
+            (ally) => ally.loc !== -(actorSlot + 1)
+        );
+
+        switch (moveTarget.toLowerCase()) {
             case "normal":
-            case "adjacentFoe":
+            case "any":
+                return [
+                    ...foeTargets,
+                    ...otherAllyTargets,
+                ];
+
+            case "adjacentfoe":
                 return foeTargets;
-            case "adjacentAlly":
+
+            case "adjacentally":
                 return otherAllyTargets;
-            case "adjacentAllyOrSelf":
-                return allAllyTargets;
-            case "any": {
-                const combined: CandidateTarget[] = [];
-                for (let i = 0; i < foeTargets.length; i += 1) {
-                    combined.push(foeTargets[i]);
-                }
-                for (let i = 0; i < otherAllyTargets.length; i += 1) {
-                    combined.push(otherAllyTargets[i]);
-                }
-                return combined;
-            }
+
+            case "adjacentallyorself":
+                return allyTargets;
+
             default:
-                return foeTargets;
+                return [];
         }
     }
 }

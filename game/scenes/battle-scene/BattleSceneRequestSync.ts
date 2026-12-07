@@ -11,7 +11,7 @@ export interface RequestedPokemonEntry {
     active: boolean;
 }
 
-const NOOP_SYNC: () => void = () => {};
+const NOOP_SYNC: () => void = () => { };
 
 const EMPTY_REQUESTED_ENTRY: RequestedPokemonEntry = {
     ident: "",
@@ -70,10 +70,10 @@ export abstract class BattleSceneRequestSync extends BattleSceneTargetSelection 
     protected scheduleRequestPokemonSync(request: SimulatorRequest): void {
         const sidePokemon: RequestedPokemonEntry[] =
             isRecord(request) &&
-            hasOwn(request, "side") &&
-            isRecord(request.side) &&
-            hasOwn(request.side, "pokemon") &&
-            Array.isArray(request.side.pokemon)
+                hasOwn(request, "side") &&
+                isRecord(request.side) &&
+                hasOwn(request.side, "pokemon") &&
+                Array.isArray(request.side.pokemon)
                 ? (request.side.pokemon as RequestedPokemonEntry[])
                 : [];
 
@@ -98,14 +98,14 @@ export abstract class BattleSceneRequestSync extends BattleSceneTargetSelection 
     ): void {
         const activeList =
             isRecord(request) &&
-            hasOwn(request, "active") &&
-            Array.isArray(request.active)
+                hasOwn(request, "active") &&
+                Array.isArray(request.active)
                 ? request.active
                 : [];
         const forceSwitchList =
             isRecord(request) &&
-            hasOwn(request, "forceSwitch") &&
-            Array.isArray(request.forceSwitch)
+                hasOwn(request, "forceSwitch") &&
+                Array.isArray(request.forceSwitch)
                 ? request.forceSwitch
                 : [];
         const activeCount = activeList.length;
@@ -154,7 +154,6 @@ export abstract class BattleSceneRequestSync extends BattleSceneTargetSelection 
         }
 
         let remainingReplacements = availableReplacements;
-        let hasFaintedActive = false;
         const rawSecondIndex = readFiniteNum(this.activePlayerSecondIndex, -1);
 
         for (let slot = 0; slot < activeSlotCount; slot += 1) {
@@ -200,7 +199,6 @@ export abstract class BattleSceneRequestSync extends BattleSceneTargetSelection 
                 fallbackFainted;
 
             if (!needsReplacement) continue;
-            hasFaintedActive = true;
 
             if (remainingReplacements > 0) {
                 this.forceSwitchSlots[slot] = true;
@@ -215,7 +213,7 @@ export abstract class BattleSceneRequestSync extends BattleSceneTargetSelection 
         const anyForced = anyBooleanTrue(forceSwitchList);
         const anySlotForced = anyBooleanTrue(this.forceSwitchSlots);
 
-        if (anyForced || hasFaintedActive || anySlotForced) {
+        if (anyForced || anySlotForced) {
             this.turnPhases.beginFinal();
         } else if (activeCount > 0) {
             this.turnPhases.startTurn();

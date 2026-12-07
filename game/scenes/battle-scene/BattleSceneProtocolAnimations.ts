@@ -8,7 +8,7 @@ import { playMoveAudio } from "../../battle/BattleSoundEffects";
 import type { QueuedMoveAnimation } from "./types";
 
 const FAINT_SETTLE_DELAY = 0.55;
-const NOOP_DEFERRED_SYNC: () => void = () => {};
+const NOOP_DEFERRED_SYNC: () => void = () => { };
 
 function readFiniteNum(value: unknown, fallback: number): number {
     return typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -70,6 +70,8 @@ function createEmptyMoveAnimation(
         },
     };
 }
+
+const MULTI_HIT_INTERVAL = 0.85;
 
 export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolCombatantState {
     private hasActiveMove = false;
@@ -283,54 +285,122 @@ export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolC
         return -1;
     }
 
+    private restartHitAnimation(
+        animation: QueuedMoveAnimation
+    ): void {
+        console.log("[RESTART HIT]", {
+            move: animation.move.name,
+            elapsed: animation.elapsed,
+            nextImpactAt: animation.nextImpactAt,
+            boundaries: animation.impactBoundaries,
+        });
+
+        this.attackTimer[
+            animation.actorSide
+        ][
+            animation.actorSlot
+        ] = 0.35;
+
+        this.activeMoveEffect = {
+            ...animation.effect,
+            elapsed: 0,
+        };
+
+        this.hasMoveEffect = true;
+
+        this.emitBattleState();
+    }
+
     protected tickTimers(dt: number): void {
         this.decayCombatTimers(dt);
 
         if (this.postImpactHoldTimer > 0) {
-            this.postImpactHoldTimer = Math.max(0, this.postImpactHoldTimer - dt);
+            this.postImpactHoldTimer = Math.max(
+                0,
+                this.postImpactHoldTimer - dt
+            );
+
             if (this.postImpactHoldTimer === 0) {
                 this.advanceAnimationQueue();
             }
+
             return;
         }
 
-        const currentAnimation = this.activeMoveAnimation;
         if (!this.hasActiveMove) return;
+
+        const currentAnimation = this.activeMoveAnimation;
 
         currentAnimation.elapsed += dt;
 
+        // Atualiza o efeito gráfico independentemente.
         if (this.hasMoveEffect) {
-            this.activeMoveEffect.elapsed = Math.min(
-                currentAnimation.elapsed,
-                this.activeMoveEffect.duration
+            const effect = this.activeMoveEffect;
+
+            effect.elapsed = Math.min(
+                effect.elapsed + dt,
+                effect.duration
             );
-            if (currentAnimation.elapsed >= this.activeMoveEffect.duration) {
-                this.activeMoveEffect = this.createIdleAnimation().effect;
+
+            if (effect.elapsed >= effect.duration) {
+                this.activeMoveEffect =
+                    this.createIdleAnimation().effect;
+
                 this.hasMoveEffect = false;
             }
         }
 
+        const nextImpactAt =
+            currentAnimation.nextImpactAt ??
+            currentAnimation.resolveAt;
+
+        // Reinicia a animação antes do próximo impacto.
+        if (
+            currentAnimation.multiHit &&
+            !currentAnimation.damageResolved &&
+            currentAnimation.nextImpactAt !== undefined &&
+            currentAnimation.effectStartedForImpact !== nextImpactAt &&
+            currentAnimation.elapsed >=
+            nextImpactAt - currentAnimation.effect.duration
+        ) {
+            this.restartHitAnimation(currentAnimation);
+
+            currentAnimation.effectStartedForImpact =
+                nextImpactAt;
+        }
+
+        // Processa o impacto no momento correto.
         if (
             !currentAnimation.damageResolved &&
-            currentAnimation.elapsed >= currentAnimation.resolveAt
+            currentAnimation.elapsed >= nextImpactAt
         ) {
             this.resolveAnimationEffects(currentAnimation);
             this.emitBattleState();
         }
 
-        if (currentAnimation.elapsed >= currentAnimation.totalDuration) {
-            if (!currentAnimation.damageResolved) {
-                this.resolveAnimationEffects(currentAnimation);
-            }
-
+        // Encerra somente quando todos os impactos terminarem.
+        if (
+            currentAnimation.damageResolved &&
+            currentAnimation.elapsed >=
+            currentAnimation.totalDuration
+        ) {
             currentAnimation.completed = true;
-            this.activeMoveEffect = this.createIdleAnimation().effect;
+
+            this.activeMoveEffect =
+                this.createIdleAnimation().effect;
+
             this.hasMoveEffect = false;
-            this.activeMoveAnimation = this.createIdleAnimation();
+
+            this.activeMoveAnimation =
+                this.createIdleAnimation();
+
             this.hasActiveMove = false;
             this.hasActiveMoveAnimation = false;
 
-            if (this.moveAnimationQueue.length === 0 && this.hasAnyFaintedCombatant()) {
+            if (
+                this.moveAnimationQueue.length === 0 &&
+                this.hasAnyFaintedCombatant()
+            ) {
                 this.postImpactHoldTimer = FAINT_SETTLE_DELAY;
                 this.emitBattleState();
                 return;
@@ -359,15 +429,65 @@ export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolC
         }
     }
 
-    private resolveAnimationEffects(animation: QueuedMoveAnimation): void {
+    private resolveAnimationEffects(
+        animation: QueuedMoveAnimation
+    ): void {
         if (animation.damageResolved) return;
+
+        console.log("[RESOLVE IMPACT]", {
+            move: animation.move.name,
+            elapsed: animation.elapsed,
+            multiHit: animation.multiHit,
+            boundaries: [
+                ...(animation.impactBoundaries ?? [])
+            ],
+            nextImpactAt: animation.nextImpactAt,
+        });
+
+        const boundaries =
+            animation.impactBoundaries ?? [];
+
+        if (
+            animation.multiHit &&
+            boundaries.length > 1
+        ) {
+            const effectCount = boundaries.shift()!;
+
+            const effects =
+                animation.afterAnimation.splice(
+                    0,
+                    effectCount
+                );
+
+            animation.impactBoundaries =
+                boundaries.map(
+                    boundary => boundary - effectCount
+                );
+
+            for (const effect of effects) {
+                effect();
+            }
+
+            animation.nextImpactAt =
+                animation.elapsed + MULTI_HIT_INTERVAL;
+
+            animation.totalDuration = Math.max(
+                animation.totalDuration,
+                animation.nextImpactAt + 0.65
+            );
+
+            return;
+        }
+
         animation.damageResolved = true;
-        const queuedEffects = animation.afterAnimation.splice(
+
+        const effects = animation.afterAnimation.splice(
             0,
             animation.afterAnimation.length
         );
-        for (let i = 0; i < queuedEffects.length; i += 1) {
-            queuedEffects[i]();
+
+        for (const effect of effects) {
+            effect();
         }
     }
 
@@ -397,19 +517,27 @@ export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolC
         syncFn();
 
         const forcedSlot = this.findFirstForcedSwitchSlot();
+        const hasBench = this.hasAliveBenchPokemon();
+
         const hasRemainingForceSwitch =
-            forcedSlot >= 0 || this.hasRemainingForceSwitchSlot();
+            hasBench &&
+            (forcedSlot >= 0 || this.hasRemainingForceSwitchSlot());
+
         const mustForceSwitchByHp =
-            (forcedSlot >= 0 || this.isActivePlayerFainted()) &&
-            this.hasAliveBenchPokemon();
+            hasBench &&
+            (forcedSlot >= 0 || this.isActivePlayerFainted());
+
         const hasSimRequest = this.hasSimulatorRequest;
+
         const simIsTeamPreview = hasSimRequest
             ? Boolean(this.simulatorRequest.teamPreview)
             : false;
+
         const simActiveCount =
             hasSimRequest && Array.isArray(this.simulatorRequest.active)
                 ? this.simulatorRequest.active.length
                 : 0;
+
         const chooserName = readNonEmptyStr(this.choosingPokemon.name, "Pokémon");
 
         if (this.phase !== "finished") {

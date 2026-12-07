@@ -18,6 +18,10 @@ export interface QueuedMoveAnimation {
     elapsed: number;
     resolveAt: number;
     totalDuration: number;
+    impactBoundaries?: number[];
+    multiHit?: boolean;
+    nextImpactAt?: number;
+    effectStartedForImpact?: number;
 }
 
 export interface DeferredBattleRequest {
