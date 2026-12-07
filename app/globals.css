@@ -24,3 +24,25 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Keep the logical battle resolution independent from the display size. */
+.battle-canvas-frame {
+  aspect-ratio: 5 / 3;
+  height: auto;
+  max-height: calc(100dvh - 6rem);
+  min-height: 0;
+}
+.battle-rotate-hint { display: none; }
+@media (max-width: 767px) and (orientation: portrait) {
+  .battle-rotate-hint { display: block; color: #cbd5e1; font-size: .875rem; text-align: center; padding: .5rem; }
+  .game-page button { min-height: 44px; }
+}
+@media (orientation: landscape) and (max-height: 600px) and (pointer: coarse) {
+  .site-shell:has(.battle-mobile-stage) .site-navigation { display: none; }
+  .game-page:has(.battle-mobile-stage) { padding: 0; min-height: 100dvh; }
+  .battle-mobile-stage { position: relative; padding: 0; max-width: none; gap: 0; }
+  .battle-mobile-stage .battle-toolbar { padding: 2px 8px; margin: 0; gap: 4px; }
+  .battle-mobile-stage .battle-toolbar button { min-height: 32px; font-size: 11px; padding: 4px 8px; }
+  .battle-mobile-stage .battle-canvas-frame { width: min(100%, calc((100dvh - 44px) * 5 / 3)); max-height: calc(100dvh - 44px); margin-inline: auto; border: 0; border-radius: 0; }
+  .battle-mobile-stage .battle-canvas-frame canvas { touch-action: none; }
+}
