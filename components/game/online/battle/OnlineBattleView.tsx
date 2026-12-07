@@ -246,8 +246,8 @@ export function OnlineBattleView({
     }, [battleState, isGuest, view, moves, selfName, foeName, ruleset.level]);
 
     return (
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-3 py-3 sm:px-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/80 bg-slate-900/90 px-4 py-2.5 text-xs text-slate-200">
+        <div className="battle-mobile-stage mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-3 px-2 py-2 sm:px-6">
+            <div className="battle-toolbar flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/80 bg-slate-900/90 px-4 py-2.5 text-xs text-slate-200">
                 <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 font-semibold text-emerald-300">
                         BATALHA ONLINE
