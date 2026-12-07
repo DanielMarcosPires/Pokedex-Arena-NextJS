@@ -355,7 +355,7 @@ export function useBattleEngineLifecycle({
                             : EMPTY_PAYLOAD;
 
                     setHud((prev: HudState) => {
-                        const next = mergeHudState(prev, safePayload);
+                        const next = mergeHudState(prev, rawPayload);
                         return Object.is(prev, next) ? prev : next;
                     });
 
@@ -364,7 +364,8 @@ export function useBattleEngineLifecycle({
                         return;
                     }
 
-                    const syncKey = `${safePayload.phase}|${safePayload.statusMessage}|${safePayload.playerHp}|${safePayload.enemyHp}`;
+                    const outbound = { ...rawPayload, statusMessage: safePayload.statusMessage };
+                    const syncKey = JSON.stringify(outbound);
                     if (
                         syncKey === lastSyncKeyRef.current &&
                         safePayload.phase !== "finished"
@@ -373,13 +374,6 @@ export function useBattleEngineLifecycle({
                     }
                     lastSyncKeyRef.current = syncKey;
 
-                    const outbound: BattleRequestPayload = {
-                        phase: safePayload.phase,
-                        statusMessage: safePayload.statusMessage,
-                        playerHp: safePayload.playerHp,
-                        enemyHp: safePayload.enemyHp,
-                        winnerSide: safePayload.winnerSide,
-                    };
 
                     void room.connection
                         .send("battle-state", outbound)
