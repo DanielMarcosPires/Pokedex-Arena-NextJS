@@ -257,8 +257,8 @@ export function BattleArenaStage({
     const playerSpriteUrl = readNonEmptyText(activePlayerSlot.spriteUrl, "");
 
     return (
-        <div className="w-full space-y-3 px-4 sm:px-6">
-            <div className="flex items-center justify-between gap-2">
+        <div className="battle-mobile-stage w-full min-w-0 space-y-3 px-2 sm:px-6">
+            <div className="battle-toolbar flex flex-wrap items-center justify-between gap-2">
                 {headerTitle.length > 0 ? (
                     <span
                         className={
@@ -288,7 +288,7 @@ export function BattleArenaStage({
                     <button
                         type="button"
                         onClick={onBack}
-                        className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-lg font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-700"
+                        className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-700"
                     >
                         {backLabel}
                     </button>
