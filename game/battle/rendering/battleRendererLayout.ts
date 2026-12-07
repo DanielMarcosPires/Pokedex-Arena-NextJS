@@ -201,3 +201,43 @@ export function wrapCanvasText(
     if (line) lines.push(line);
     return lines;
 }
+
+export function drawTurnIndicator(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    currentTurn: number
+): void {
+    if (currentTurn <= 0) return;
+
+    const boxWidth = 100;
+    const boxHeight = 32;
+
+    const x = (width - boxWidth) / 2;
+    const y = 12;
+
+    ctx.save();
+
+    // Fundo da caixa.
+    ctx.fillStyle = "#0f172a";
+    ctx.strokeStyle = "#64748b";
+    ctx.lineWidth = 1.5;
+
+    ctx.beginPath();
+    ctx.roundRect(x, y, boxWidth, boxHeight, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Texto do turno.
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 14px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    ctx.fillText(
+        `Turno ${currentTurn}`,
+        x + boxWidth / 2,
+        y + boxHeight / 2
+    );
+
+    ctx.restore();
+}

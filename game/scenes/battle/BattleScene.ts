@@ -368,6 +368,8 @@ export class BattleScene extends BattleSceneRequests implements Scene {
                 width: ctx.canvas.width,
                 height: ctx.canvas.height,
 
+
+                currentTurn: this.currentTurn,
                 activeTerrain: this.activeTerrain,
                 terrainElapsed: this.terrainElapsed,
 

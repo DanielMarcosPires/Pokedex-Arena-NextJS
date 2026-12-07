@@ -266,6 +266,8 @@ export abstract class BattleSceneCore {
     protected introTimer = 0;
     protected victoryElapsed = 0;
 
+    protected currentTurn = 0;
+
     protected activeTerrain: BattleTerrain = "none";
     protected terrainElapsed = 0;
 
@@ -324,8 +326,8 @@ export abstract class BattleSceneCore {
         };
     }
 
-    protected setTerrain(terrain:BattleTerrain){
-        if(this.activeTerrain === terrain) return;
+    protected setTerrain(terrain: BattleTerrain) {
+        if (this.activeTerrain === terrain) return;
 
         this.activeTerrain = terrain;
         this.terrainElapsed = 0;
@@ -375,6 +377,15 @@ export abstract class BattleSceneCore {
             this.enemyParty,
             this.activeEnemySecondIndex
         );
+    }
+
+    protected setCurrentTurn(turn: number): void {
+        if (!Number.isInteger(turn) || turn <= 0) return;
+
+        if (turn <= this.currentTurn) return;
+
+        this.currentTurn = turn;
+         console.log("[Battle Turn]", this.currentTurn);
     }
 
     protected get choosingPokemon(): BattleCombatant {
@@ -530,6 +541,8 @@ export abstract class BattleSceneCore {
     protected resetBattleState(): void {
         this.turnPhases.reset();
 
+
+        this.currentTurn = 0;
         this.activeTerrain = "none";
         this.terrainElapsed = 0;
 
@@ -564,6 +577,7 @@ export abstract class BattleSceneCore {
         this.phase = "choosing";
         this.selectedMoveIndex = 0;
         this.introTimer = INTRO_VIGNETTE_DURATION;
+
         this.victoryElapsed = 0;
         this.winnerSide = "none";
 

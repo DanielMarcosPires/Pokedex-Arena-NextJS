@@ -17,7 +17,12 @@ import {
     type BattleSwitchOption,
     type BattleTargetOption,
 } from "./battleRendererLayout";
-import { drawCanvasControls, drawCanvasSwitchModal, drawHpBox } from "./battleHudCanvas";
+import {
+    drawCanvasControls,
+    drawCanvasSwitchModal,
+    drawHpBox,
+    drawTurnIndicator,
+} from "./battleHudCanvas";
 
 export type BattleSide = "player" | "enemy";
 export type BattleWinnerSide = BattleSide | "none";
@@ -42,6 +47,8 @@ export interface RenderedMoveEffect {
 export interface BattleRenderState {
     width: number;
     height: number;
+
+    currentTurn?: number;
 
     activeTerrain?: BattleTerrain;
     terrainElapsed?: number;
@@ -402,6 +409,12 @@ export function renderBattleScene(
             EMPTY_POKEBALLS
         );
     }
+
+    drawTurnIndicator(
+        ctx,
+        width,
+        state.currentTurn ?? 0
+    );
 
     if (Boolean(state.canvasControlsVisible)) {
         drawCanvasControls(ctx, renderer, assets, width, height, state);

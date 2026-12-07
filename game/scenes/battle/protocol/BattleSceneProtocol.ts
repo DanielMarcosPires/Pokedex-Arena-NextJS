@@ -132,6 +132,22 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
         pokemon.hasSubstitute = active;
     }
 
+    private handleTurnCommand(parts: readonly string[]): void {
+        const turn = Number(readPartAt(parts, 2));
+
+        if (!Number.isInteger(turn) || turn <= 0) return;
+
+        const latest = this.resolveLatestQueuedAnimation();
+
+        this.deferStateUpdate(
+            latest.anim,
+            latest.found,
+            () => {
+                this.setCurrentTurn(turn);
+            }
+        );
+    }
+
     private handleTerrainCommand(
         command: "-fieldstart" | "-fieldend",
         effect: string
@@ -467,6 +483,9 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
         const safeName = readNonEmptyStr(actorName, "Pokémon");
 
         switch (command) {
+            case "turn":
+                this.handleTurnCommand(parts);
+                break;
             case "-damage":
             case "-heal": {
                 const previousEffectCount =
