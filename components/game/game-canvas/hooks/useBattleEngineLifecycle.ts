@@ -1,3 +1,4 @@
+import type { SimulatorRequest as RemoteSimulatorRequest } from "@/game/battle/pokemonShowdownSimulator";
 import {
     useCallback,
     useEffect,
@@ -389,7 +390,7 @@ export function useBattleEngineLifecycle({
 
                 engine.events.on(
                     "battle:remote-request",
-                    (payload: BattleRequestPayload) => {
+                    (payload: RemoteSimulatorRequest) => {
                         const room = onlineRoomRef.current;
                         if (!isOnline || !isActiveRoomSession(room) || room.role !== "owner") {
                             return;
