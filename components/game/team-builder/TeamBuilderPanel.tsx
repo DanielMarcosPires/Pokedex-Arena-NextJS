@@ -124,8 +124,8 @@ export function TeamBuilderPanel({
     });
 
     return (
-        <div className="w-full space-y-4 px-2 py-2 text-slate-100">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-900/90 p-4">
+        <div className="w-full space-y-4 text-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/90 p-4">
                 <div>
                     <h2 className="text-base font-bold text-white sm:text-lg">
                         Preparação da Batalha
@@ -191,14 +191,14 @@ export function TeamBuilderPanel({
                         type="button"
                         disabled={!canStart}
                         onClick={onStartBattle}
-                        className="rounded-md bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="rounded-lg bg-sky-400 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                         {primaryActionLabel}
                     </button>
                 </div>
             </div>
 
-            <div className={`grid grid-cols-1 gap-3 ${onlineMode ? "" : "lg:grid-cols-2"}`}>
+            <div className={`grid grid-cols-1 gap-4 ${onlineMode ? "" : "lg:grid-cols-2"}`}>
                 <PartySlotsPreview
                     title="Seu Time"
                     accentClass="text-sky-300"
