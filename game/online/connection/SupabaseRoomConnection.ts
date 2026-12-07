@@ -1,7 +1,7 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { getSupabaseClient } from "./supabaseClient";
 import { normalizeRoomCode } from "../session/roomIdentity";
-import type { OnlineRoomPlayer, OnlineRoomMessage, OnlineRoomRole } from "../protocol/roomTypes";
+import { isOnlineRoomMessage, type OnlineRoomPlayer, type OnlineRoomMessage, type OnlineRoomRole } from "../protocol/roomTypes";
 
 interface RoomPresence extends OnlineRoomPlayer {
     joinedAt: string;
@@ -65,14 +65,8 @@ export class SupabaseRoomConnection {
 
         channel
             .on("broadcast", { event: "room-message" }, (event) => {
-                const message = event.payload as OnlineRoomMessage | undefined;
-                if (
-                    message &&
-                    typeof message.senderId === "string" &&
-                    message.senderId !== player.id &&
-                    typeof message.type === "string" &&
-                    message.type.trim().length > 0
-                ) {
+                const message: unknown = event.payload;
+                if (isOnlineRoomMessage(message) && message.senderId !== player.id) {
                     onMessage(message);
                 }
             })
