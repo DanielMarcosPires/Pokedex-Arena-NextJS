@@ -1,0 +1,213 @@
+import { BattleStreams, RandomPlayerAI } from "@pkmn/sim";
+import type { BattleCombatant } from "../BattleStats";
+import {
+    buildStartCommand,
+    normalizeBattleLevel,
+    resolveBattleFormatId,
+    toPokemonSet,
+    validatePartyCounts,
+} from "./pokemonShowdownTeamBuilder";
+
+export {
+    filterLearnableMovesForGeneration,
+    getBattleMoveForGeneration,
+    getPokemonTypesForGeneration,
+    isSpeciesAvailableForGeneration,
+    toMoveId,
+    type SimulatorRequestedMove,
+} from "./pokemonShowdownDex";
+
+export type BattleFormat = "singles" | "doubles";
+
+export interface BattleRuleset {
+    generation: number;
+    format: BattleFormat;
+    level: number;
+}
+
+export interface SimulatorRequest {
+    phase: string;
+    prompt: string;
+    availableActions: any;
+    active: Array<{
+        moves: Array<{
+            move: string;
+            id: string;
+            pp: number;
+            maxpp: number;
+            target: string;
+            disabled: boolean;
+        }>;
+        canTerastallize: string;
+    }>;
+    forceSwitch: boolean[];
+    teamPreview: boolean;
+    rqid: number;
+    side: {
+        pokemon: Array<{
+            ident: string;
+            details: string;
+            condition: string;
+            active: boolean;
+        }>;
+    };
+}
+
+export interface PokemonShowdownSimulatorCallbacks {
+    onRequest: (request: SimulatorRequest) => void;
+    onOpponentRequest: (request: SimulatorRequest) => void;
+    onProtocol: (chunk: string) => void;
+    onError: (error: Error) => void;
+}
+
+function readRequest(chunk: string): SimulatorRequest | undefined {
+    const requestLine = chunk
+        .split("\n")
+        .find((line) => line.startsWith("|request|"));
+    if (!requestLine) return undefined;
+
+    const payload = requestLine.slice("|request|".length);
+    if (!payload || payload === "null") return undefined;
+
+    try {
+        const request: unknown = JSON.parse(payload);
+        if (!request || typeof request !== "object") return undefined;
+        return request as SimulatorRequest;
+    } catch {
+        return undefined;
+    }
+}
+
+function readProtocolError(chunk: string): Error | undefined {
+    const errorLine = chunk
+        .split("\n")
+        .find((line) => line.startsWith("|error|"));
+    if (!errorLine) return undefined;
+
+    return new Error(errorLine.slice("|error|".length).trim());
+}
+
+export class PokemonShowdownSimulator {
+    private battleStream?: InstanceType<typeof BattleStreams.BattleStream>;
+    private playerStreams?: ReturnType<typeof BattleStreams.getPlayerStreams>;
+    private callbacks?: PokemonShowdownSimulatorCallbacks;
+
+    async start(
+        ruleset: BattleRuleset,
+        playerParty: BattleCombatant[],
+        enemyParty: BattleCombatant[],
+        callbacks: PokemonShowdownSimulatorCallbacks,
+        names: { player?: string; enemy?: string },
+        options: { opponentControl?: "ai" | "remote" }
+    ): Promise<void> {
+        this.stop();
+
+        const formatId = resolveBattleFormatId(ruleset);
+        validatePartyCounts(ruleset, playerParty, enemyParty);
+
+        const level = normalizeBattleLevel(ruleset.level);
+        const [playerTeam, enemyTeam] = await Promise.all([
+            Promise.all(
+                playerParty.map((member) =>
+                    toPokemonSet(member, ruleset.generation, level)
+                )
+            ),
+            Promise.all(
+                enemyParty.map((member) =>
+                    toPokemonSet(member, ruleset.generation, level)
+                )
+            ),
+        ]);
+
+        this.callbacks = callbacks;
+        const stream = new BattleStreams.BattleStream({ keepAlive: true });
+        const streams = BattleStreams.getPlayerStreams(stream);
+        this.battleStream = stream;
+        this.playerStreams = streams;
+
+        void this.consume(streams.p1, "player");
+        this.setupOpponentSide(streams, options?.opponentControl, callbacks);
+
+        const startCommand = buildStartCommand(formatId, playerTeam, enemyTeam, names);
+        try {
+            await streams.omniscient.write(startCommand);
+        } catch (error) {
+            this.stop();
+            throw error;
+        }
+    }
+
+    async choose(choice: string): Promise<void> {
+        if (!this.playerStreams) {
+            throw new Error("A batalha ainda não foi iniciada.");
+        }
+        await this.playerStreams.p1.write(choice);
+    }
+
+    async chooseOpponent(choice: string): Promise<void> {
+        if (!this.playerStreams) {
+            throw new Error("A batalha ainda não foi iniciada.");
+        }
+        await this.playerStreams.p2.write(choice);
+    }
+
+    stop(): void {
+        const stream = this.battleStream;
+        this.callbacks = undefined;
+        this.playerStreams = undefined;
+        this.battleStream = undefined;
+        stream?.destroy();
+    }
+
+    private setupOpponentSide(
+        streams: ReturnType<typeof BattleStreams.getPlayerStreams>,
+        opponentControl: "ai" | "remote" | undefined,
+        callbacks: PokemonShowdownSimulatorCallbacks
+    ): void {
+        if (opponentControl === "remote") {
+            if (!callbacks.onOpponentRequest) {
+                this.stop();
+                throw new Error("O controle remoto precisa receber os pedidos do oponente.");
+            }
+            void this.consume(streams.p2, "opponent");
+            return;
+        }
+
+        const enemyAI = new RandomPlayerAI(streams.p2);
+        void enemyAI.start().catch((error: unknown) => {
+            if (!this.callbacks) return;
+            this.callbacks.onError(
+                error instanceof Error ? error : new Error(String(error))
+            );
+        });
+    }
+
+    private async consume(
+        stream: AsyncIterable<string>,
+        side: "player" | "opponent"
+    ): Promise<void> {
+        try {
+            for await (const chunk of stream) {
+                const callbacks = this.callbacks;
+                if (!callbacks) return;
+
+                if (side === "player") callbacks.onProtocol(chunk);
+                const request = readRequest(chunk);
+                if (request) {
+                    if (side === "player") {
+                        callbacks.onRequest(request);
+                    } else {
+                        callbacks.onOpponentRequest?.(request);
+                    }
+                } else {
+                    const protocolError = readProtocolError(chunk);
+                    if (protocolError) callbacks.onError(protocolError);
+                }
+            }
+        } catch (error) {
+            this.callbacks?.onError(
+                error instanceof Error ? error : new Error(String(error))
+            );
+        }
+    }
+}
