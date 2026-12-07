@@ -190,7 +190,7 @@ export function PartySlotsPreview({
                     type="button"
                     onClick={() => onEmptySlotClick(idx)}
                     title={`Adicionar Pokémon no Slot ${idx + 1}`}
-                    className={`group flex min-h-36 w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-950/60 p-4 text-center transition-all duration-150 hover:-translate-y-0.5 hover:bg-slate-900/80 focus-visible:ring-2 focus-visible:outline-none ${styles.emptySlotClass}`}
+                    className={`setup-slot group flex min-h-36 w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-950/60 p-4 text-center transition-all duration-150 hover:-translate-y-0.5 hover:bg-slate-900/80 focus-visible:ring-2 focus-visible:outline-none ${styles.emptySlotClass}`}
                 >
                     <PokeballWatermark
                         topColor={styles.accentHex}
@@ -212,7 +212,7 @@ export function PartySlotsPreview({
         slotNodes.push(
             <div
                 key={`${String(poke.id)}-${poke.name}-${idx}`}
-                className={`relative flex min-h-36 w-full flex-col items-center justify-between gap-1 rounded-xl border bg-linear-to-b from-slate-800 to-slate-900 px-2 py-3 text-center shadow-sm transition-all duration-150 ${styles.filledCardClass}`}
+                className={`setup-slot relative flex min-h-36 w-full flex-col items-center justify-between gap-1 rounded-xl border bg-linear-to-b from-slate-800 to-slate-900 px-2 py-3 text-center shadow-sm transition-all duration-150 ${styles.filledCardClass}`}
             >
                 <button
                     type="button"
@@ -234,7 +234,7 @@ export function PartySlotsPreview({
                         <img
                             src={spriteUrl}
                             alt={poke.name}
-                            className="h-24 w-24 shrink-0 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.5)] transition-transform duration-150 group-hover:scale-105"
+                            className="setup-sprite h-24 w-24 shrink-0 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.5)] transition-transform duration-150 group-hover:scale-105"
                         />
                     ) : null}
 
@@ -259,7 +259,7 @@ export function PartySlotsPreview({
     }
 
     return (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
+        <div className="setup-party rounded-xl border border-slate-800 bg-slate-900/70 p-4">
             <div className="mb-3.5 flex items-center justify-between">
                 <h3
                     className={`text-sm font-bold tracking-wider uppercase ${accentClass}`}
@@ -276,7 +276,7 @@ export function PartySlotsPreview({
                     <span key={index} className="h-1 flex-1 rounded-full bg-slate-800" style={index < selectedTeam.length ? { backgroundColor: styles.accentHex } : undefined} />
                 ))}
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{slotNodes}</div>
+            <div className="setup-slots grid grid-cols-2 gap-2 sm:grid-cols-3">{slotNodes}</div>
 
             <PokemonActionModal
                 pokemon={inspectedPoke}
