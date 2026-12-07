@@ -1,3 +1,4 @@
+import type { BattleTerrain } from "@/game/battle/animations/effects/TerrainEffects";
 import { BattleSceneProtocolAnimations } from "./BattleSceneProtocolAnimations";
 import {
     getBattleMoveForGeneration,
@@ -73,6 +74,33 @@ function createEmptyProtocolAnimation(): QueuedMoveAnimation {
     };
 }
 
+function resolveBattleTerrain(
+    effect: string
+): BattleTerrain {
+    const normalized = effect
+        .replace(/^move:\s*/i, "")
+        .replace(/[^a-zA-Z]/g, "")
+        .toLowerCase();
+
+    switch (normalized) {
+        case "grassyterrain":
+            return "grassy";
+
+        case "electricterrain":
+            return "electric";
+
+        case "mistyterrain":
+            return "misty";
+
+        case "psychicterrain":
+            return "psychic";
+
+        default:
+            return "none";
+    }
+}
+
+
 export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations {
     private hasTrackedLatestAnim = false;
     private trackedLatestAnim: QueuedMoveAnimation = createEmptyProtocolAnimation();
@@ -102,6 +130,29 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
         if (!pokemon) return;
 
         pokemon.hasSubstitute = active;
+    }
+
+    private handleTerrainCommand(
+        command: "-fieldstart" | "-fieldend",
+        effect: string
+    ): void {
+        const terrain = resolveBattleTerrain(effect);
+
+        if (terrain === "none") return;
+
+        const latest = this.resolveLatestQueuedAnimation();
+
+        this.deferStateUpdate(
+            latest.anim,
+            latest.found,
+            () => {
+                if (command === "-fieldstart") {
+                    this.setTerrain(terrain);
+                } else if (this.activeTerrain === terrain) {
+                    this.setTerrain("none");
+                }
+            }
+        );
     }
 
     protected syncPartyTypesForGeneration(): void {
@@ -808,6 +859,14 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                         );
                     }
                 );
+
+                break;
+            }
+            case "-fieldstart":
+            case "-fieldend": {
+                const effect = readPartAt(parts, 2);
+
+                this.handleTerrainCommand(command, effect);
 
                 break;
             }

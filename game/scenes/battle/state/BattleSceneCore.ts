@@ -25,6 +25,7 @@ import {
     type DeferredBattleRequest,
     type QueuedMoveAnimation,
 } from "./types";
+import { BattleTerrain } from "@/game/battle/animations/effects/TerrainEffects";
 
 export interface PendingPlayerSwitch {
     slot: number;
@@ -68,7 +69,7 @@ const DEFAULT_BATTLE_RULESET: BattleRuleset = {
 const EMPTY_STAT_STAGES = createInitialStatStages();
 
 const EMPTY_COMBATANT: BattleCombatant = {
-    uid:"",
+    uid: "",
     hp: 0,
     id: "",
     name: "",
@@ -256,13 +257,18 @@ export abstract class BattleSceneCore {
     protected hasCurrentProtocolMove = false;
     protected deferredBattleRequest: DeferredBattleRequest = {} as DeferredBattleRequest;
     protected hasDeferredBattleRequest = false;
-    protected deferredRequestSync: () => void = () => {};
+    protected deferredRequestSync: () => void = () => { };
     protected hasDeferredRequestSync = false;
     protected phase: BattlePhase = "choosing";
     protected selectedMoveIndex = 0;
     protected statusMessage = "Escolhe um golpe!";
+
     protected introTimer = 0;
     protected victoryElapsed = 0;
+
+    protected activeTerrain: BattleTerrain = "none";
+    protected terrainElapsed = 0;
+
     protected winnerSide: "player" | "enemy" | "none" = "none";
     protected canvasPointerTarget: HTMLCanvasElement | null = null;
     protected hasCanvasPointerTarget = false;
@@ -299,16 +305,16 @@ export abstract class BattleSceneCore {
         const rawGen =
             isRecord(options.ruleset)
                 ? readFiniteNumber(
-                      options.ruleset.generation,
-                      DEFAULT_BATTLE_RULESET.generation
-                  )
+                    options.ruleset.generation,
+                    DEFAULT_BATTLE_RULESET.generation
+                )
                 : DEFAULT_BATTLE_RULESET.generation;
         const rawLevel =
             isRecord(options.ruleset)
                 ? readFiniteNumber(
-                      options.ruleset.level,
-                      DEFAULT_BATTLE_RULESET.level
-                  )
+                    options.ruleset.level,
+                    DEFAULT_BATTLE_RULESET.level
+                )
                 : DEFAULT_BATTLE_RULESET.level;
 
         this.ruleset = {
@@ -316,6 +322,13 @@ export abstract class BattleSceneCore {
             format: rawFormat === "doubles" ? "doubles" : "singles",
             level: rawLevel,
         };
+    }
+
+    protected setTerrain(terrain:BattleTerrain){
+        if(this.activeTerrain === terrain) return;
+
+        this.activeTerrain = terrain;
+        this.terrainElapsed = 0;
     }
 
     protected get isDoublesFormat(): boolean {
@@ -516,6 +529,10 @@ export abstract class BattleSceneCore {
 
     protected resetBattleState(): void {
         this.turnPhases.reset();
+
+        this.activeTerrain = "none";
+        this.terrainElapsed = 0;
+
         this.simulatorRequest = {} as SimulatorRequest;
         this.hasSimulatorRequest = false;
         this.pendingChoices = [];
@@ -542,7 +559,7 @@ export abstract class BattleSceneCore {
         this.hasCurrentProtocolMove = false;
         this.deferredBattleRequest = {} as DeferredBattleRequest;
         this.hasDeferredBattleRequest = false;
-        this.deferredRequestSync = () => {};
+        this.deferredRequestSync = () => { };
         this.hasDeferredRequestSync = false;
         this.phase = "choosing";
         this.selectedMoveIndex = 0;

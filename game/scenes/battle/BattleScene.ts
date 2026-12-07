@@ -227,6 +227,11 @@ export class BattleScene extends BattleSceneRequests implements Scene {
     update(dt: number): void {
         this.tickTimers(dt);
 
+        if (this.activeTerrain !== "none") {
+            this.terrainElapsed += dt;
+        }
+
+
         if (this.phase === "finished") {
             const currentWinner: BattleWinnerSide =
                 this.winnerSide === "player" || this.winnerSide === "enemy"
@@ -362,6 +367,10 @@ export class BattleScene extends BattleSceneRequests implements Scene {
             {
                 width: ctx.canvas.width,
                 height: ctx.canvas.height,
+
+                activeTerrain: this.activeTerrain,
+                terrainElapsed: this.terrainElapsed,
+
                 phase: this.phase,
                 statusMessage: this.statusMessage,
                 selectedMoveName,
@@ -432,19 +441,19 @@ export class BattleScene extends BattleSceneRequests implements Scene {
                 const isPlayerWin = reconciledWinner === "player";
                 const aliveIndex = isPlayerWin
                     ? this.resolveAliveFeaturedIndex(
-                          this.playerParty,
-                          this.activePlayerIndex
-                      )
+                        this.playerParty,
+                        this.activePlayerIndex
+                    )
                     : this.resolveAliveFeaturedIndex(
-                          this.enemyParty,
-                          this.activeEnemyIndex
-                      );
+                        this.enemyParty,
+                        this.activeEnemyIndex
+                    );
 
                 const partyList = isPlayerWin ? this.playerParty : this.enemyParty;
                 const partyCandidate =
                     Array.isArray(partyList) &&
-                    aliveIndex >= 0 &&
-                    aliveIndex < partyList.length
+                        aliveIndex >= 0 &&
+                        aliveIndex < partyList.length
                         ? partyList[aliveIndex]
                         : null;
                 const fallbackCandidate = isPlayerWin
@@ -548,8 +557,8 @@ export class BattleScene extends BattleSceneRequests implements Scene {
         const enemyLeaderRaw =
             firstEnemy.name.length > 0
                 ? toFrontSpriteUrl(
-                      getLeaderArtworkSrc(firstEnemy) || firstEnemy.spriteUrl
-                  )
+                    getLeaderArtworkSrc(firstEnemy) || firstEnemy.spriteUrl
+                )
                 : "";
 
         this.pushAssetEntry(entries, "vignette_player_leader", playerLeaderRaw);

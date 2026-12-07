@@ -1,3 +1,8 @@
+import {
+    renderTerrainEffect,
+    type BattleTerrain,
+} from "../animations/effects/TerrainEffects";
+
 import type { Engine } from "@/game/engine/core/Engine";
 import type { AssetLoader } from "@/game/engine/graphics/AssetLoader";
 import { renderDebugCrop, renderMoveEffect, type Point2D } from "../animations/moves/MoveEffects";
@@ -37,6 +42,10 @@ export interface RenderedMoveEffect {
 export interface BattleRenderState {
     width: number;
     height: number;
+
+    activeTerrain?: BattleTerrain;
+    terrainElapsed?: number;
+
     phase: RendererPhase;
     statusMessage: string;
     selectedMoveName: string;
@@ -226,14 +235,14 @@ export function renderBattleScene(
         Array.isArray(playerPokeballs) && playerPokeballs.length > 0
             ? playerPokeballs
             : Array.isArray(state.playerPokeballs)
-              ? state.playerPokeballs
-              : EMPTY_POKEBALLS;
+                ? state.playerPokeballs
+                : EMPTY_POKEBALLS;
     const resolvedEnemyPokeballs =
         Array.isArray(enemyPokeballs) && enemyPokeballs.length > 0
             ? enemyPokeballs
             : Array.isArray(state.enemyPokeballs)
-              ? state.enemyPokeballs
-              : EMPTY_POKEBALLS;
+                ? state.enemyPokeballs
+                : EMPTY_POKEBALLS;
 
     const enemyShake = readSidePair(state.shake, "enemy");
     const playerShake = readSidePair(state.shake, "player");
@@ -260,6 +269,16 @@ export function renderBattleScene(
 
     renderer.clear(width, height, "#1e293b");
     renderer.drawRect(0, 0, width, arenaHeight, "#334155", "#334155");
+
+    // Renderização do terreno.
+    renderTerrainEffect(
+        ctx,
+        state.activeTerrain ?? "none",
+        width,
+        arenaHeight,
+        state.terrainElapsed ?? 0
+    );
+
     renderer.drawRect(0, arenaHeight, width, hudHeight, "#0f172a", "#475569", 2);
 
     const enemyImg = assets.getImage(`enemy_${state.activeEnemyIndex}`);
