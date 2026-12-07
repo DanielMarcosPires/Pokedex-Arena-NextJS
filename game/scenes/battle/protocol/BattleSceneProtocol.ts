@@ -252,6 +252,8 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                 colonIdx >= 0 ? actor.slice(colonIdx + 1).trim() : actor.trim();
 
             if (command === "turn") {
+                this.handleTurnCommand(parts);
+
                 const emptyAnim = createEmptyProtocolAnimation();
                 this.currentProtocolMove = emptyAnim;
                 this.hasCurrentProtocolMove = false;
@@ -483,9 +485,6 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
         const safeName = readNonEmptyStr(actorName, "Pokémon");
 
         switch (command) {
-            case "turn":
-                this.handleTurnCommand(parts);
-                break;
             case "-damage":
             case "-heal": {
                 const previousEffectCount =
