@@ -22,11 +22,11 @@ export default function ThemeShell({ children }: { children: React.ReactNode }) 
 
   return (
     <div
-      className="min-h-screen w-full flex flex-col"
+      className="site-shell min-h-dvh min-w-0 w-full flex flex-col"
       style={{ backgroundImage: pageBackground}}
     >
-      <Header/>
-      <main className="flex-1 flex flex-col">{children}</main>
+      <div className="site-navigation"><Header/></div>
+      <main className="flex-1 min-w-0 flex flex-col">{children}</main>
     </div>
   );
 }
