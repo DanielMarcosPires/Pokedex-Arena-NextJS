@@ -190,13 +190,13 @@ export function PartySlotsPreview({
                     type="button"
                     onClick={() => onEmptySlotClick(idx)}
                     title={`Adicionar Pokémon no Slot ${idx + 1}`}
-                    className={`group flex min-h-48 w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-950/60 p-4 text-center transition-all duration-150 hover:-translate-y-0.5 hover:bg-slate-900/80 focus-visible:ring-2 focus-visible:outline-none ${styles.emptySlotClass}`}
+                    className={`group flex min-h-36 w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-950/60 p-4 text-center transition-all duration-150 hover:-translate-y-0.5 hover:bg-slate-900/80 focus-visible:ring-2 focus-visible:outline-none ${styles.emptySlotClass}`}
                 >
                     <PokeballWatermark
                         topColor={styles.accentHex}
                         className="mb-2 h-10 w-10 text-slate-600/50 transition-transform duration-150 group-hover:scale-105 group-hover:text-slate-400"
                     />
-                    <span className="text-base font-bold text-slate-600 transition-colors group-hover:text-slate-300">
+                    <span className="text-sm font-bold text-slate-400 transition-colors group-hover:text-slate-300">
                         Slot {idx + 1}
                     </span>
                     <span className="mt-1 text-xs font-medium text-slate-500 opacity-80 transition-opacity group-hover:opacity-100">
@@ -212,7 +212,7 @@ export function PartySlotsPreview({
         slotNodes.push(
             <div
                 key={`${String(poke.id)}-${poke.name}-${idx}`}
-                className={`relative flex min-h-48 w-full flex-col items-center justify-between gap-3 rounded-xl border bg-linear-to-b from-slate-800 to-slate-900 px-4 py-4 text-center shadow-sm transition-all duration-150 ${styles.filledCardClass}`}
+                className={`relative flex min-h-36 w-full flex-col items-center justify-between gap-1 rounded-xl border bg-linear-to-b from-slate-800 to-slate-900 px-2 py-3 text-center shadow-sm transition-all duration-150 ${styles.filledCardClass}`}
             >
                 <button
                     type="button"
@@ -228,13 +228,13 @@ export function PartySlotsPreview({
                     type="button"
                     onClick={() => setSelectedSlotIndex(idx)}
                     title="Clique para abrir o sumário e editar golpes"
-                    className="group flex w-full flex-1 cursor-pointer flex-col items-center justify-between gap-3 focus-visible:outline-none"
+                    className="group flex w-full flex-1 cursor-pointer flex-col items-center justify-between gap-1 focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:outline-none"
                 >
                     {spriteUrl.length > 0 ? (
                         <img
                             src={spriteUrl}
                             alt={poke.name}
-                            className="h-19 w-19 shrink-0 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.5)] transition-transform duration-150 group-hover:scale-105"
+                            className="h-24 w-24 shrink-0 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.5)] transition-transform duration-150 group-hover:scale-105"
                         />
                     ) : null}
 
@@ -242,6 +242,11 @@ export function PartySlotsPreview({
                         <span className="block w-full truncate text-sm leading-tight font-bold text-white capitalize">
                             {poke.name}
                         </span>
+                        <div className="flex flex-wrap justify-center gap-1">
+                            {poke.types.map((type) => (
+                                <span key={type} className="rounded border border-slate-600 bg-slate-950/70 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-300">{type}</span>
+                            ))}
+                        </div>
                         <span
                             className={`inline-flex items-center rounded-md border px-3.5 py-1.5 text-sm leading-normal font-semibold transition-colors ${styles.summaryBadgeClass}`}
                         >
@@ -266,7 +271,12 @@ export function PartySlotsPreview({
                 </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">{slotNodes}</div>
+            <div className="mb-4 flex gap-1" aria-hidden="true">
+                {Array.from({ length: resolvedMaxSlots }, (_, index) => (
+                    <span key={index} className="h-1 flex-1 rounded-full bg-slate-800" style={index < selectedTeam.length ? { backgroundColor: styles.accentHex } : undefined} />
+                ))}
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{slotNodes}</div>
 
             <PokemonActionModal
                 pokemon={inspectedPoke}
