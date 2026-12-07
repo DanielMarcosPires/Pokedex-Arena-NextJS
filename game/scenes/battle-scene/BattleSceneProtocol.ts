@@ -373,6 +373,18 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
         return { anim: createEmptyProtocolAnimation(), found: false };
     }
 
+    private getDamageSource(
+        parts: readonly string[]
+    ): string {
+        const source = parts.find(
+            part => part.startsWith("[from]")
+        );
+
+        return source
+            ? source.slice(6).trim().toLowerCase()
+            : "";
+    }
+
     private handleProtocolEvent(
         command: string,
         actor: string,
@@ -391,50 +403,88 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
             case "-heal": {
                 const previousEffectCount =
                     targetAnim.afterAnimation.length;
-                const effectiveness = hasTargetAnim
-                    ? readFiniteNum(targetAnim.nextDamageEffectiveness, 1)
-                    : 1;
-                if (hasTargetAnim) {
+
+                const source = this.getDamageSource(parts);
+
+                const isRecoil = source === "recoil";
+                const isDrain = source === "drain";
+
+                const isDirectDamage =
+                    command === "-damage" && source === "";
+
+                const effectiveness =
+                    hasTargetAnim && isDirectDamage
+                        ? readFiniteNum(
+                            targetAnim.nextDamageEffectiveness,
+                            1
+                        )
+                        : 1;
+
+                if (hasTargetAnim && isDirectDamage) {
                     targetAnim.nextDamageEffectiveness = 1;
                 }
 
                 this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
                     const conditionText = readPartAt(parts, 3);
-                    this.updatePokemonCondition(actor, conditionText);
+
+                    this.updatePokemonCondition(
+                        actor,
+                        conditionText
+                    );
 
                     if (command === "-heal") {
-                        this.setBattleMessage(`${safeName} recuperou HP.`);
+                        this.setBattleMessage(
+                            isDrain
+                                ? `${safeName} absorveu energia!`
+                                : `${safeName} recuperou HP.`
+                        );
+
                         return;
                     }
 
                     const side = this.getSideFromActor(actor);
                     const slot = this.getActorSlot(actor);
+
                     this.shake[side][slot] = 0.42;
-                    this.setBattleMessage(`${safeName} sofreu dano!`);
+
+                    this.setBattleMessage(
+                        isRecoil
+                            ? `${safeName} sofreu dano de recuo!`
+                            : `${safeName} sofreu dano!`
+                    );
 
                     if (
-                        conditionText.indexOf("0 fnt") >= 0 ||
-                        conditionText.indexOf("0/") === 0
+                        conditionText.includes("0 fnt") ||
+                        conditionText.startsWith("0/")
                     ) {
-                        this.markForcedSwitchSlotForPlayerFaint(actor);
+                        this.markForcedSwitchSlotForPlayerFaint(
+                            actor
+                        );
                     }
+
                     playHitEffectivenessAudio(effectiveness, 0.8);
+
                     this.engine.events.emit("battle:audio", {
                         kind: "hit",
                         effectiveness,
                     });
-                    if (
-                        command === "-damage" &&
-                        hasTargetAnim &&
-                        targetAnim.afterAnimation.length > previousEffectCount
-                    ) {
-                        targetAnim.impactBoundaries ??= [];
-
-                        targetAnim.impactBoundaries.push(
-                            targetAnim.afterAnimation.length
-                        );
-                    }
                 });
+
+                // Apenas danos diretos são candidatos
+                // a impactos de golpes múltiplos.
+                if (
+                    isDirectDamage &&
+                    hasTargetAnim &&
+                    targetAnim.afterAnimation.length >
+                    previousEffectCount
+                ) {
+                    targetAnim.impactBoundaries ??= [];
+
+                    targetAnim.impactBoundaries.push(
+                        targetAnim.afterAnimation.length
+                    );
+                }
+
                 break;
             }
             case "faint":
