@@ -163,7 +163,7 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
             latest.found,
             () => {
                 if (command === "-fieldstart") {
-                    this.setTerrain(terrain);
+                    this.setTerrain(terrain, 5);
                 } else if (this.activeTerrain === terrain) {
                     this.setTerrain("none");
                 }

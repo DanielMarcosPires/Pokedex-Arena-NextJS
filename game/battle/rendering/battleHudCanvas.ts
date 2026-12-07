@@ -1,4 +1,7 @@
 import type { Engine } from "@/game/engine/core/Engine";
+
+import type { BattleTerrain } from "../animations/effects/TerrainEffects";
+
 import type { AssetLoader } from "@/game/engine/graphics/AssetLoader";
 import { getEffectivenessBadge, getMoveEffectiveness } from "../BattleRules";
 import { getMoveCanvasTheme } from "../animations/moves/MoveStyles";
@@ -24,6 +27,33 @@ export interface StatusBadgeStyle {
     fg: string;
     border: string;
 }
+
+const TERRAIN_HUD_STYLES = {
+    grassy: {
+        name: "Grassy Terrain",
+        background: "#183e29",
+        border: "#4ade80",
+        text: "#bbf7d0",
+    },
+    electric: {
+        name: "Electric Terrain",
+        background: "#423a1b",
+        border: "#eab308",
+        text: "#fef08a",
+    },
+    misty: {
+        name: "Misty Terrain",
+        background: "#492b42",
+        border: "#f9a8d4",
+        text: "#fce7f3",
+    },
+    psychic: {
+        name: "Psychic Terrain",
+        background: "#392554",
+        border: "#c084fc",
+        text: "#e9d5ff",
+    },
+} as const;
 
 const EMPTY_STATUS_BADGE: StatusBadgeStyle = {
     label: "",
@@ -400,8 +430,8 @@ export function drawCanvasSwitchModal(
             unavailable
                 ? "#475569"
                 : state.isGuestControl
-                  ? "#22d3ee"
-                  : "#60a5fa",
+                    ? "#22d3ee"
+                    : "#60a5fa",
             1.5
         );
 
@@ -650,8 +680,8 @@ export function drawCanvasControls(
             : [];
         const enemyTypes =
             isRecord(state.enemy) &&
-            hasOwn(state.enemy as unknown as Record<string, unknown>, "types") &&
-            Array.isArray(state.enemy.types)
+                hasOwn(state.enemy as unknown as Record<string, unknown>, "types") &&
+                Array.isArray(state.enemy.types)
                 ? state.enemy.types
                 : [];
         const primaryTargetTypes =
@@ -754,11 +784,11 @@ export function drawCanvasControls(
                 moveCategory === "status" || hasDifferentDoubleTargets
                     ? null
                     : getEffectivenessBadge(
-                          getMoveEffectiveness(
-                              moveType as BattleRenderState["moves"][number]["type"],
-                              primaryTargetTypes as BattleRenderState["moves"][number]["type"][]
-                          )
-                      );
+                        getMoveEffectiveness(
+                            moveType as BattleRenderState["moves"][number]["type"],
+                            primaryTargetTypes as BattleRenderState["moves"][number]["type"][]
+                        )
+                    );
 
             if (effectiveness !== null && isRecord(effectiveness)) {
                 const badgeText = readNonEmptyString(effectiveness.label, "");
@@ -973,6 +1003,93 @@ export function drawTurnIndicator(
         x + boxWidth / 2,
         y + boxHeight / 2
     );
+
+    ctx.restore();
+}
+
+export function drawTerrainIndicator(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    terrain: BattleTerrain,
+    remainingTurns: number,
+    totalTurns: number = 5
+): void {
+    if (terrain === "none") return;
+
+    const style = TERRAIN_HUD_STYLES[terrain];
+
+    const boxWidth = 160;
+    const boxHeight = 48;
+
+    const x = width / 2 + 60;
+    const y = 12;
+
+    ctx.save();
+
+    // Fundo da caixa.
+    ctx.fillStyle = style.background;
+    ctx.strokeStyle = style.border;
+    ctx.lineWidth = 1.5;
+
+    ctx.beginPath();
+    ctx.roundRect(x, y, boxWidth, boxHeight, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Nome do terreno.
+    ctx.fillStyle = style.text;
+    ctx.font = "bold 13px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    ctx.fillText(
+        style.name,
+        x + boxWidth / 2,
+        y + 12
+    );
+
+    // Quantidade de turnos restantes.
+    ctx.font = "11px Arial";
+
+    const turnLabel = remainingTurns === 1
+        ? "1 turno restante"
+        : `${remainingTurns} turnos restantes`;
+
+    ctx.fillText(
+        turnLabel,
+        x + boxWidth / 2,
+        y + 27
+    );
+
+    // Barra segmentada de duração.
+    const padding = 10;
+    const gap = 3;
+    const segmentHeight = 4;
+
+    const segmentWidth =
+        (boxWidth - padding * 2 -
+            gap * (totalTurns - 1)) / totalTurns;
+
+    for (let i = 0; i < totalTurns; i++) {
+        const segmentX =
+            x + padding + i * (segmentWidth + gap);
+
+        ctx.fillStyle = i < remainingTurns
+            ? style.border
+            : "rgba(255, 255, 255, 0.12)";
+
+        ctx.beginPath();
+
+        ctx.roundRect(
+            segmentX,
+            y + 38,
+            segmentWidth,
+            segmentHeight,
+            2
+        );
+
+        ctx.fill();
+    }
 
     ctx.restore();
 }

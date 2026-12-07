@@ -22,6 +22,7 @@ import {
     drawCanvasSwitchModal,
     drawHpBox,
     drawTurnIndicator,
+    drawTerrainIndicator,
 } from "./battleHudCanvas";
 
 export type BattleSide = "player" | "enemy";
@@ -52,6 +53,9 @@ export interface BattleRenderState {
 
     activeTerrain?: BattleTerrain;
     terrainElapsed?: number;
+
+    terrainRemainingTurns?: number;
+
 
     phase: RendererPhase;
     statusMessage: string;
@@ -414,6 +418,12 @@ export function renderBattleScene(
         ctx,
         width,
         state.currentTurn ?? 0
+    );
+    drawTerrainIndicator(
+        ctx,
+        width,
+        state.activeTerrain ?? "none",
+        state.terrainRemainingTurns ?? 0
     );
 
     if (Boolean(state.canvasControlsVisible)) {

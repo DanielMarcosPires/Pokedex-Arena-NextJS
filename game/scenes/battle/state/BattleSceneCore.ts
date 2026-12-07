@@ -268,6 +268,9 @@ export abstract class BattleSceneCore {
 
     protected currentTurn = 0;
 
+    protected terrainStartTurn = 0;
+    protected terrainDuration = 0;
+
     protected activeTerrain: BattleTerrain = "none";
     protected terrainElapsed = 0;
 
@@ -326,11 +329,37 @@ export abstract class BattleSceneCore {
         };
     }
 
-    protected setTerrain(terrain: BattleTerrain) {
+    protected setTerrain(
+        terrain: BattleTerrain,
+        duration: number = 5
+    ): void {
         if (this.activeTerrain === terrain) return;
 
         this.activeTerrain = terrain;
         this.terrainElapsed = 0;
+
+        if (terrain === "none") {
+            this.terrainStartTurn = 0;
+            this.terrainDuration = 0;
+            return;
+        }
+
+        this.terrainStartTurn = Math.max(1, this.currentTurn);
+        this.terrainDuration = duration;
+    }
+
+    protected get terrainRemainingTurns(): number {
+        if (this.activeTerrain === "none") return 0;
+
+        const elapsedTurns = Math.max(
+            0,
+            this.currentTurn - this.terrainStartTurn
+        );
+
+        return Math.max(
+            0,
+            this.terrainDuration - elapsedTurns
+        );
     }
 
     protected get isDoublesFormat(): boolean {
@@ -385,7 +414,12 @@ export abstract class BattleSceneCore {
         if (turn <= this.currentTurn) return;
 
         this.currentTurn = turn;
-         console.log("[Battle Turn]", this.currentTurn);
+        
+        console.log("[Battle Turn]", {
+            turn: this.currentTurn,
+            terrain: this.activeTerrain,
+            remaining: this.terrainRemainingTurns,
+        });
     }
 
     protected get choosingPokemon(): BattleCombatant {
@@ -545,6 +579,9 @@ export abstract class BattleSceneCore {
         this.currentTurn = 0;
         this.activeTerrain = "none";
         this.terrainElapsed = 0;
+
+        this.terrainStartTurn = 0;
+        this.terrainDuration = 0;
 
         this.simulatorRequest = {} as SimulatorRequest;
         this.hasSimulatorRequest = false;

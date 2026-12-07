@@ -373,6 +373,8 @@ export class BattleScene extends BattleSceneRequests implements Scene {
                 activeTerrain: this.activeTerrain,
                 terrainElapsed: this.terrainElapsed,
 
+                terrainRemainingTurns: this.terrainRemainingTurns,
+
                 phase: this.phase,
                 statusMessage: this.statusMessage,
                 selectedMoveName,
