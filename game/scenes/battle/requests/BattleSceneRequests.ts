@@ -66,7 +66,7 @@ function toRequestShape(request: SimulatorRequest): SimulatorRequestShape {
         ? request.forceSwitch.map(Boolean)
         : [];
 
-    const side = isRecord(request.side) ? request.side : {};
+    const side: Record<string, unknown> = isRecord(request.side) ? request.side : {};
     const pokemon = Array.isArray(side.pokemon)
         ? (side.pokemon as SimulatorRequestShape["side"]["pokemon"])
         : [];
@@ -144,15 +144,15 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.hasLastRemoteOpponentRequest = true;
         this.engine.events.emit(
             "battle:remote-request",
-            this.remoteRequestPayload
+            { ...this.remoteRequestPayload }
         );
     }
 
     private emitCachedRemoteOpponentRequest(): void {
-        if (!this.remoteOpponent || !this.hasLastRemoteOpponentRequest) return;
+        if (!this.remoteOpponent || !this.hasLastRemoteOpponentRequest || !this.remoteRequestPayload) return;
         this.engine.events.emit(
             "battle:remote-request",
-            this.remoteRequestPayload
+            { ...this.remoteRequestPayload }
         );
     }
 
