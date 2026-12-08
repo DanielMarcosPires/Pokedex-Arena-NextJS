@@ -434,7 +434,7 @@ export function useBattleEngineLifecycle({
                         const nextRoom = resetRoomReadinessOnError(room);
                         actions.updateOnlineRoom(nextRoom);
                         void room.connection
-                            .send("battle-finished")
+                            .send("battle-aborted")
                             .then(() => actionsRef.current.sendRoomState(nextRoom))
                             .catch((notifyErr) =>
                                 actionsRef.current.setOnlineRoomError(
