@@ -226,6 +226,7 @@ export class BattleScene extends BattleSceneRequests implements Scene {
 
     update(dt: number): void {
         this.tickTimers(dt);
+        this.emitCachedRemoteOpponentRequest();
 
         if (this.activeTerrain !== "none") {
             this.terrainElapsed += dt;
