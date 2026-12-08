@@ -471,8 +471,8 @@ export function GameCanvas() {
                 opponentConnected={
                     isConnectedSession ? session.opponent.connected : false
                 }
-                ownReady={Boolean(ownRoomReady)}
-                opponentReady={Boolean(opponentRoomReady)}
+                ownReady={ownRoomReady(session)}
+                opponentReady={opponentRoomReady(session)}
                 settings={isConnectedSession ? session.settings : battleRuleset}
                 busy={roomBusy}
                 canStart={canStartOnline}
@@ -569,7 +569,7 @@ export function GameCanvas() {
                 enemyMovesBySlot={teamState.enemyMovesBySlot}
                 maxSlots={MAX_TEAM_SIZE}
                 onlineMode={isConnectedSession}
-                onlineReady={Boolean(ownRoomReady)}
+                onlineReady={ownRoomReady(session)}
                 startingBattle={startingBattle || roomBusy}
                 onAddPokemon={teamState.addPokemon}
                 onRemovePokemon={teamState.removePokemon}
