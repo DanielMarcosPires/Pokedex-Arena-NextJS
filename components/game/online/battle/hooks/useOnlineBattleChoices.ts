@@ -51,7 +51,7 @@ function isSameRequest(
     first: SimulatorRequest,
     second: SimulatorRequest
 ): boolean {
-    return first === second;
+    return first === second || (first.rqid > 0 && first.rqid === second.rqid);
 }
 
 export function useOnlineBattleChoices({
@@ -298,7 +298,8 @@ export function useOnlineBattleChoices({
             return;
         }
 
-        setChoice(currentSlot, `move ${moveIndex + 1}`);
+        const target = !isSpreadOrSelfTarget && targets.length === 1 ? targets[0] : undefined;
+        setChoice(currentSlot, `move ${moveIndex + 1}${target && target.choice !== 0 ? ` ${target.choice}` : ""}`);
     }
 
     function handleSwitch(partyIndex: number) {
