@@ -1,3 +1,4 @@
+import { getRequestKind } from "../../../battle/turn/requestChoices";
 import { ONLINE_BATTLE_MUSIC } from "../../../battle/audio/onlineBattleMusic";
 import { BattleSceneRequestSync } from "./BattleSceneRequestSync";
 import {
@@ -571,9 +572,11 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
     }
 
     protected handleSimulatorRequest(request: SimulatorRequest): void {
+        if (this.phase === "finished") return;
+        const kind = getRequestKind(request);
         this.hasDeferredBattleRequest = false;
         this.simulatorRequest = request;
-        if (this.remoteOpponent && (request.teamPreview || request.active?.length || request.forceSwitch?.some(Boolean))) {
+        if (this.remoteOpponent && kind !== "wait") {
             this.pendingRemoteOwnerChoice = "";
         }
 
@@ -596,7 +599,17 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.scheduleRequestPokemonSync(request);
         this.syncPartyTypesForGeneration();
 
-        if (requestShape.teamPreview) {
+        if (kind === "wait") {
+            this.pendingChoices = [];
+            this.forceSwitchSlots = [];
+            this.switchOnlyRequest = false;
+            this.phase = "executing";
+            if (!this.hasPendingMoveAnimations) this.setBattleMessage("A aguardar o simulador...");
+            this.emitBattleState();
+            return;
+        }
+
+        if (kind === "teamPreview") {
             let order = "";
             for (let i = 0; i < this.playerParty.length; i += 1) {
                 order += String(i + 1);
@@ -606,10 +619,6 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         }
 
         // Active indexes are updated by confirmed switch protocol events.
-
-        const activeSlotCount = requestShape.active.length;
-        const forceSwitchFlags = requestShape.forceSwitch;
-        if (activeSlotCount === 0 && !anyBooleanTrue(forceSwitchFlags)) return;
 
         this.prepareSlotsAndTurnPhase(request);
         const firstEmpty = findFirstEmptyIndex(this.pendingChoices);
