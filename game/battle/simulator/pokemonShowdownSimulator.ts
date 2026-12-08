@@ -26,6 +26,7 @@ export interface BattleRuleset {
 }
 
 export interface SimulatorRequest {
+    wait?: boolean;
     phase: string;
     prompt: string;
     availableActions: any;
