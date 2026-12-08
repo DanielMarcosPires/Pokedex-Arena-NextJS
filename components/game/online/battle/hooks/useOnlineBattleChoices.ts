@@ -152,8 +152,8 @@ export function useOnlineBattleChoices({
     const partyRequests = useMemo(() => request.side?.pokemon ?? [], [request]);
 
     const activePartyIndexByRequest = useMemo(
-        () => mapRequestPartyIndexes(ownParty, partyRequests, battleState.playerActiveIndexes),
-        [ownParty, partyRequests, battleState.playerActiveIndexes]
+        () => mapRequestPartyIndexes(ownParty, partyRequests, battleState.enemyActiveIndexes),
+        [ownParty, partyRequests, battleState.enemyActiveIndexes]
     );
 
     const usedSwitchIndexes = useMemo(() => getUsedSwitchIndexes(choices), [choices]);
@@ -163,9 +163,9 @@ export function useOnlineBattleChoices({
             resolveActivePartyIndexes({
                 activePartyIndexByRequest,
                 partyRequests,
-                playerActiveIndexes: battleState.playerActiveIndexes,
+                playerActiveIndexes: battleState.enemyActiveIndexes,
             }),
-        [activePartyIndexByRequest, partyRequests, battleState.playerActiveIndexes]
+        [activePartyIndexByRequest, partyRequests, battleState.enemyActiveIndexes]
     );
 
     function setPendingTarget(value: PendingTargetState): void {
@@ -198,6 +198,7 @@ export function useOnlineBattleChoices({
         } catch (error: unknown) {
             hasSubmittedRef.current = false;
             submittedRequestRef.current = request;
+            setChoiceState({ request, choices: createInitialChoices(request) });
             setSubmittedState({ request, submitting: false });
             setChoiceErrorState({
                 request,
@@ -314,7 +315,7 @@ export function useOnlineBattleChoices({
             activePartyIndexByRequest,
             activePartyIndexes,
             usedSwitchIndexes,
-            playerPartySummary: battleState.playerParty,
+            playerPartySummary: battleState.enemyParty,
         });
 
         if (simulatorSlotNumber === null) return;
