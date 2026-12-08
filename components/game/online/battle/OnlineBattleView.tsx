@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, type RefObject } from "react";
+import { useEffect, useMemo, type RefObject } from "react";
+import { BattleMusicController } from "@/game/battle/BattleMusic";
+import { ONLINE_BATTLE_MUSIC } from "@/game/battle/audio/onlineBattleMusic";
 import { remapMoveEffect, swapSideTimers } from "./adapters/onlineBattleMirror";
 import type { BattleCombatant } from "@/game/battle/BattleStats";
 import type { HudState } from "@/components/game/battle-hud/types";
@@ -82,6 +84,13 @@ export function OnlineBattleView({
     onReturnToRoom,
 }: OnlineBattleViewProps) {
     const isGuest = role === "guest";
+    const finished = battleState.phase === "finished";
+    useEffect(() => {
+        if (!isGuest || finished) return;
+        const music = new BattleMusicController();
+        music.playLoop(ONLINE_BATTLE_MUSIC.src, ONLINE_BATTLE_MUSIC);
+        return () => music.destroy();
+    }, [isGuest, finished]);
 
     const baseSelf = useMemo(() => {
         if (isGuest) {
