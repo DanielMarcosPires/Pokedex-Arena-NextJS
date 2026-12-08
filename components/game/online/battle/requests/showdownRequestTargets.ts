@@ -14,7 +14,7 @@ type RequestedSidePokemon = NonNullable<
 >;
 
 const FOE_TARGET_MOVES = new Set(["normal", "any", "adjacentFoe"]);
-const ALLY_TARGET_MOVES = new Set(["any", "adjacentAlly", "adjacentAllyOrSelf"]);
+const ALLY_TARGET_MOVES = new Set(["normal", "any", "adjacentAlly", "adjacentAllyOrSelf"]);
 
 export function normalizeMoveKey(value: string): string {
     return value.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -94,7 +94,8 @@ export function getTargets(
 
         activeAllies.forEach(({ member, requestIndex }, slot) => {
             const isActor = slot === actorSlot;
-            if (moveTarget === "adjacentAlly" && isActor) return;
+            if (!isRequestMemberAvailable(member.condition)) return;
+            if (isActor && moveTarget !== "adjacentAllyOrSelf") return;
             const nickname = getNickname(member.ident);
             targets.push({
                 name: nickname,
