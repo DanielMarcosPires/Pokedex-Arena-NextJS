@@ -58,3 +58,16 @@ test("request HP availability", () => {
     assert.equal(isRequestMemberAvailable("1/100 par"), true);
     assert.equal(isRequestMemberAvailable("0 fnt"), false);
 });
+
+test("a fainted active slot passes without inventing a forced switch", () => {
+    assert.deepEqual(createInitialChoices(request({
+        active: [active, active],
+        side: { pokemon: party },
+    })), ["pass", ""]);
+});
+test("a forced second slot preserves the first slot as pass", () => {
+    assert.deepEqual(createInitialChoices(request({
+        forceSwitch: [false, true],
+        side: { pokemon: party },
+    })), ["pass", ""]);
+});
