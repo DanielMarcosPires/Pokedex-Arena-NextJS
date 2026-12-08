@@ -263,21 +263,7 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
     private needsForcedSwitch(request: SimulatorRequestShape): boolean {
         if (this.phase === "finished") return false;
         if (this.countAvailableBenchPokemon() <= 0) return false;
-        if (this.hasForceSwitchFlag(request)) return true;
-        if (anyBooleanTrue(this.forceSwitchSlots)) return true;
-        if (this.isCombatantFainted(this.player)) return true;
-        if (this.isCombatantFainted(this.choosingPokemon)) return true;
-
-        const activeList = this.activePlayerIndexes;
-        for (let i = 0; i < activeList.length; i += 1) {
-            const idx = activeList[i];
-            if (idx >= 0 && idx < this.playerParty.length) {
-                if (this.isCombatantFainted(this.playerParty[idx])) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return this.hasForceSwitchFlag(request);
     }
 
     private syncForcedSwitchPhaseIfNeeded(request: SimulatorRequestShape): boolean {
@@ -857,7 +843,7 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
             ? toRequestShape(this.simulatorRequest)
             : DEFAULT_REQUEST_SHAPE;
         const hasSlot = slot >= 0 && slot < requestShape.active.length;
-        const requestedMoves = hasSlot ? requestShape.active[slot].moves : [];
+        const requestedMoves = hasSlot ? (requestShape.active[slot]?.moves ?? []) : [];
 
         const rawSecondIndex = readFiniteNum(this.activePlayerSecondIndex, -1);
         const activeIndex =
