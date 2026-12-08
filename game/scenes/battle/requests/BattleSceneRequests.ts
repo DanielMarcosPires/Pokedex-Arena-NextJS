@@ -1,3 +1,4 @@
+import { ONLINE_BATTLE_MUSIC } from "../../../battle/audio/onlineBattleMusic";
 import { BattleSceneRequestSync } from "./BattleSceneRequestSync";
 import {
     getBattleMoveForGeneration,
@@ -120,12 +121,8 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         if (typeof this.music.stop === "function") {
             this.music.stop();
         }
-        this.music.playLoop(BATTLE_1V1_MUSIC.src, {
-            volume: BATTLE_1V1_MUSIC.volume,
-            startAt: BATTLE_1V1_MUSIC.startAt,
-            loopStart: BATTLE_1V1_MUSIC.loopStart,
-            loopEnd: BATTLE_1V1_MUSIC.loopEnd,
-        });
+        const track = this.remoteOpponent ? ONLINE_BATTLE_MUSIC : BATTLE_1V1_MUSIC;
+        this.music.playLoop(track.src, track);
     }
 
     protected resetSequentialOnlineTurn(): void {
