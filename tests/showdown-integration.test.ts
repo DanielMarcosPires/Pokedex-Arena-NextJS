@@ -11,7 +11,7 @@ function team(species: string[]) {
     }));
 }
 
-async function setup() {
+async function setup(ownerTeam = team(["Mewtwo", "Lugia", "Mew"]), guestTeam = team(["Zapdos", "Articuno", "Moltres"])) {
     const stream = new BattleStreams.BattleStream({ keepAlive: true });
     const streams = BattleStreams.getPlayerStreams(stream);
     const p1 = streams.p1[Symbol.asyncIterator]();
@@ -31,12 +31,12 @@ async function setup() {
     try {
         await streams.omniscient.write([
             '>start ' + JSON.stringify({ formatid: "gen9doublescustomgame", seed: [1, 2, 3, 4] }),
-            '>player p1 ' + JSON.stringify({ name: "Owner", team: team(["Mewtwo", "Lugia", "Mew"]) }),
-            '>player p2 ' + JSON.stringify({ name: "Guest", team: team(["Zapdos", "Articuno", "Moltres"]) }),
+            '>player p1 ' + JSON.stringify({ name: "Owner", team: ownerTeam }),
+            '>player p2 ' + JSON.stringify({ name: "Guest", team: guestTeam }),
         ].join("\n"));
         await Promise.all([until(p1, c => c.includes('"teamPreview":true')), until(p2, c => c.includes('"teamPreview":true'))]);
-        await streams.p1.write("team 123");
-        await streams.p2.write("team 123");
+        await streams.p1.write("team " + ownerTeam.map((_, i) => i + 1).join(""));
+        await streams.p2.write("team " + guestTeam.map((_, i) => i + 1).join(""));
         await Promise.all([request(p1), request(p2)]);
         return { stream, streams, p1, p2, until };
     } catch (error) {
@@ -67,5 +67,50 @@ test("invalid guest choice can be retried without resubmitting owner choice", { 
         assert.match(error, /\|error\|/);
         await streams.p2.write("move 1, move 1");
         assert.match(await until(p1, c => c.includes("|turn|2")), /\|turn\|2/);
+    } finally { stream.destroy(); }
+});
+
+function explosionTeam(reserves: number, simultaneous: boolean) {
+    const members = team(["Golem", "Metagross", ...["Mew", "Lugia"].slice(0, reserves)]);
+    return members.map((member, index) => ({
+        ...member,
+        moves: index === 0 || (index === 1 && simultaneous) ? ["explosion"] : ["protect"],
+        ability: "Pressure",
+    }));
+}
+
+for (const scenario of [
+    { reserves: 1, simultaneous: false, flags: [true, false], choice: "switch 3, pass" },
+    { reserves: 2, simultaneous: true, flags: [true, true], choice: "switch 3, switch 4" },
+    { reserves: 1, simultaneous: true, flags: [true, true], choice: "switch 3, pass" },
+]) {
+    test("forced replacements: " + JSON.stringify(scenario), { timeout: 5000 }, async () => {
+        // Ghost opponents are immune to Explosion. The second exploder is
+        // also a Ghost so it survives its partner's Explosion.
+        const owner = explosionTeam(scenario.reserves, scenario.simultaneous);
+        owner[1] = { ...owner[1], name: "Gengar", species: "Gengar" };
+        const { stream, streams, p1, until } = await setup(owner, team(["Gengar", "Dusclops"]));
+        try {
+            await streams.p1.write("move 1, move 1");
+            await streams.p2.write("move 1, move 1");
+            const chunk = await until(p1, c => c.includes('"forceSwitch"') || c.includes("|win|"));
+            assert.doesNotMatch(chunk, /\|win\|/);
+            const line = chunk.split("\n").find(l => l.startsWith("|request|"));
+            assert.ok(line);
+            assert.deepEqual(JSON.parse(line.slice(9)).forceSwitch, scenario.flags);
+            await streams.p1.write(scenario.choice);
+            assert.match(await until(p1, c => c.includes("|turn|2")), /\|turn\|2/);
+        } finally { stream.destroy(); }
+    });
+}
+
+test("victory occurs when the entire owner team faints", { timeout: 5000 }, async () => {
+    const owner = explosionTeam(0, true);
+    owner[1] = { ...owner[1], name: "Gengar", species: "Gengar" };
+    const { stream, streams, p1, until } = await setup(owner, team(["Gengar", "Dusclops"]));
+    try {
+        await streams.p1.write("move 1, move 1");
+        await streams.p2.write("move 1, move 1");
+        assert.match(await until(p1, c => c.includes("|win|")), /\|win\|Guest/);
     } finally { stream.destroy(); }
 });
