@@ -23,15 +23,6 @@ function readNonEmptyStr(value: unknown, fallback: string): string {
     return clean.length > 0 ? clean : fallback;
 }
 
-function containsNumber(list: readonly number[], target: number): boolean {
-    for (let i = 0; i < list.length; i += 1) {
-        if (list[i] === target) {
-            return true;
-        }
-    }
-    return false;
-}
-
 function createEmptyMoveAnimation(
     side: BattleSide,
     slot: 0 | 1,
@@ -77,8 +68,6 @@ const MULTI_HIT_INTERVAL = 0.85;
 export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolCombatantState {
     private hasActiveMove = false;
     private hasMoveEffect = false;
-    private deferredRequestPhase: "choosing" | "switching" = "choosing";
-    private deferredRequestMessage = "";
     private postImpactHoldTimer = 0;
 
     private createIdleAnimation(): QueuedMoveAnimation {
@@ -154,19 +143,6 @@ export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolC
 
         this.moveAnimationQueue.push(animation);
 
-        const canCaptureRequest =
-            !this.hasDeferredBattleRequest &&
-            (this.phase === "choosing" ||
-                this.phase === "switching" ||
-                this.phase === "targeting");
-
-        if (canCaptureRequest) {
-            this.hasDeferredBattleRequest = true;
-            this.deferredRequestPhase =
-                this.phase === "switching" ? "switching" : "choosing";
-            this.deferredRequestMessage = this.statusMessage;
-        }
-
         this.phase = "executing";
 
         if (!this.hasActiveMove && this.postImpactHoldTimer <= 0) {
@@ -236,54 +212,6 @@ export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolC
             }
         }
         return false;
-    }
-
-    private hasAliveBenchPokemon(): boolean {
-        const actives = this.activePlayerIndexes;
-        for (let i = 0; i < this.playerParty.length; i += 1) {
-            if (containsNumber(actives, i)) {
-                continue;
-            }
-            if (readFiniteNum(this.playerParty[i].currentHp, 0) > 0) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private isActivePlayerFainted(): boolean {
-        if (readFiniteNum(this.player.currentHp, 0) <= 0) {
-            return true;
-        }
-        const actives = this.activePlayerIndexes;
-        for (let i = 0; i < actives.length; i += 1) {
-            const idx = readFiniteNum(actives[i], -1);
-            if (idx >= 0 && idx < this.playerParty.length) {
-                if (readFiniteNum(this.playerParty[idx].currentHp, 0) <= 0) {
-                    return true;
-                }
-            }
-        }
-        const chooserHp = readFiniteNum(this.choosingPokemon.currentHp, 0);
-        return this.currentRequestSlot === 1 && chooserHp <= 0;
-    }
-
-    private findFirstForcedSwitchSlot(): number {
-        for (let i = 0; i < this.forceSwitchSlots.length; i += 1) {
-            if (Boolean(this.forceSwitchSlots[i])) {
-                return i;
-            }
-        }
-        const actives = this.activePlayerIndexes;
-        for (let slot = 0; slot < actives.length; slot += 1) {
-            const partyIdx = readFiniteNum(actives[slot], -1);
-            if (partyIdx >= 0 && partyIdx < this.playerParty.length) {
-                if (readFiniteNum(this.playerParty[partyIdx].currentHp, 0) <= 0) {
-                    return slot;
-                }
-            }
-        }
-        return -1;
     }
 
     private restartHitAnimation(
@@ -494,6 +422,8 @@ export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolC
         return false;
     }
 
+    protected onAnimationQueueSettled(): void { }
+
     private finishAnimationQueue(): void {
         if (
             this.hasActiveMove ||
@@ -510,77 +440,8 @@ export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolC
         this.hasDeferredRequestSync = false;
         syncFn();
 
-        const forcedSlot = this.findFirstForcedSwitchSlot();
-        const hasBench = this.hasAliveBenchPokemon();
-
-        const hasRemainingForceSwitch =
-            hasBench &&
-            (forcedSlot >= 0 || this.hasRemainingForceSwitchSlot());
-
-        const mustForceSwitchByHp =
-            hasBench &&
-            (forcedSlot >= 0 || this.isActivePlayerFainted());
-
-        const hasSimRequest = this.hasSimulatorRequest;
-
-        const simIsTeamPreview = hasSimRequest
-            ? Boolean(this.simulatorRequest.teamPreview)
-            : false;
-
-        const simActiveCount =
-            hasSimRequest && Array.isArray(this.simulatorRequest.active)
-                ? this.simulatorRequest.active.length
-                : 0;
-
-        const chooserName = readNonEmptyStr(this.choosingPokemon.name, "Pokémon");
-
-        if (this.phase !== "finished") {
-            if (hasRemainingForceSwitch || mustForceSwitchByHp) {
-                if (forcedSlot >= 0) {
-                    this.currentRequestSlot = forcedSlot;
-                    this.updateRequestedMoves(forcedSlot);
-                }
-                this.phase = "switching";
-                this.statusMessage = "Escolhe um Pokémon para continuar.";
-            } else if (this.hasDeferredBattleRequest) {
-                const nextPhase: "choosing" | "switching" | "targeting" | "executing" =
-                    this.deferredRequestPhase === "switching"
-                        ? "switching"
-                        : this.deferredRequestPhase;
-                this.phase = nextPhase;
-                if (nextPhase === "switching") {
-                    this.statusMessage = "Escolhe um Pokémon para continuar.";
-                } else if (nextPhase === "choosing") {
-                    this.statusMessage = `O que ${chooserName} vai fazer?`;
-                } else {
-                    this.statusMessage = readNonEmptyStr(
-                        this.deferredRequestMessage,
-                        `O que ${chooserName} vai fazer?`
-                    );
-                }
-            } else if (
-                this.phase === "executing" &&
-                hasSimRequest &&
-                !simIsTeamPreview &&
-                simActiveCount > 0
-            ) {
-                const slotForced =
-                    this.currentRequestSlot >= 0 &&
-                    this.currentRequestSlot < this.forceSwitchSlots.length &&
-                    Boolean(this.forceSwitchSlots[this.currentRequestSlot]);
-                const mustSwitch = hasRemainingForceSwitch || slotForced;
-                this.phase = mustSwitch ? "switching" : "choosing";
-                this.statusMessage = mustSwitch
-                    ? "Escolhe um Pokémon para continuar."
-                    : `O que ${chooserName} vai fazer?`;
-            } else if (this.phase === "executing") {
-                this.phase = "choosing";
-                this.statusMessage = `O que ${chooserName} vai fazer?`;
-            }
-        }
-
+        this.onAnimationQueueSettled();
         this.hasDeferredBattleRequest = false;
-        this.deferredRequestMessage = "";
         this.emitBattleState();
     }
 
