@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createInitialChoices, hasCompleteChoices, formatChoicesPayload, getUsedSwitchIndexes } from "../components/game/online/battle/requests/onlineChoiceSubmission";
-import { getTargets, isRequestMemberAvailable } from "../components/game/online/battle/requests/showdownRequestTargets";
-import type { SimulatorRequest } from "../game/battle/simulator/pokemonShowdownSimulator";
-import type { PartySlotSummary } from "../game/battle/BattleStats";
+import { createInitialChoices, hasCompleteChoices, formatChoicesPayload, getUsedSwitchIndexes } from "../components/game/online/battle/requests/onlineChoiceSubmission.ts";
+import { getTargets, isRequestMemberAvailable } from "../components/game/online/battle/requests/showdownRequestTargets.ts";
+import type { SimulatorRequest } from "../game/battle/simulator/pokemonShowdownSimulator.ts";
+import type { PartySlotSummary } from "../game/battle/BattleStats.ts";
 
 const member = (name: string, active: boolean, condition = "100/100") =>
     ({ ident: "p2: " + name, details: name, active, condition });
