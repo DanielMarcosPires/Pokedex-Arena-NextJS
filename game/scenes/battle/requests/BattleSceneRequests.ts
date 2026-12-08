@@ -556,7 +556,22 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.emitBattleState();
     }
 
+    protected onAnimationQueueSettled(): void {
+        if (this.phase === "finished" || !this.hasDeferredBattleRequest) return;
+        if (this.isHostTurnLocked()) return;
+        const slot = findFirstEmptyIndex(this.pendingChoices);
+        if (slot < 0) return;
+        this.currentRequestSlot = slot;
+        this.updateRequestedMoves(slot);
+        const forced = Boolean(this.forceSwitchSlots[slot]);
+        this.phase = forced ? "switching" : "choosing";
+        this.setBattleMessage(forced
+            ? "Escolhe um Pokémon para continuar."
+            : `O que ${this.choosingPokemon.name} vai fazer?`);
+    }
+
     protected handleSimulatorRequest(request: SimulatorRequest): void {
+        this.hasDeferredBattleRequest = false;
         this.simulatorRequest = request;
         if (this.remoteOpponent && (request.teamPreview || request.active?.length || request.forceSwitch?.some(Boolean))) {
             this.pendingRemoteOwnerChoice = "";
@@ -611,6 +626,7 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         }
 
         if (this.hasPendingMoveAnimations) {
+            this.hasDeferredBattleRequest = true;
             return;
         }
 
