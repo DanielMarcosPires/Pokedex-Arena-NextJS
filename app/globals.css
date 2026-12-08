@@ -100,3 +100,27 @@ body {
  .setup-three-columns,.setup-three-columns.setup-connected { grid-template-columns:minmax(0,1fr); }
  .setup-center { order:-1; }
 }
+
+/* Spacious desktop preparation; keep the compact landscape mobile rules intact. */
+@media (min-width: 1024px) and (min-height: 601px) and (pointer: fine) {
+  .game-page:has(.game-setup) { min-height: 0; flex: 1; justify-content: center; padding: 24px clamp(20px, 3vw, 56px); }
+  .game-setup { max-width: 1680px; }
+  .setup-three-columns { gap: clamp(16px, 1.5vw, 28px); align-items: center; grid-template-columns: minmax(0,1fr) minmax(200px,.55fr) minmax(0,1fr); }
+  .setup-three-columns.setup-connected { grid-template-columns: minmax(0,1fr) minmax(200px,.55fr); }
+  .setup-party { padding: clamp(16px, 1.5vw, 26px); }
+  .setup-party > div:first-child { margin-bottom: 18px; }
+  .setup-party > div:first-child > * { font-size: 18px; }
+  .setup-slots { gap: 12px; }
+  .setup-slot { min-height: clamp(150px, 23dvh, 240px); padding: 12px 6px; }
+  .setup-slot .setup-sprite { width: clamp(96px, 8vw, 144px); height: clamp(96px, 8vw, 144px); max-width: 100%; }
+  .setup-slot svg { width: 52px; height: 52px; }
+  .setup-slot > span, .setup-slot .truncate { font-size: 16px; }
+  .setup-slot > span + span { font-size: 13px; }
+  .setup-side, .setup-center { gap: 12px; }
+  .setup-side-actions button { min-height: 48px; font-size: 15px; }
+  .setup-center .setup-rules { padding: 18px; gap: 16px; }
+  .setup-center .setup-rules label { font-size: 15px; }
+  .setup-center .setup-rules select, .setup-center .setup-rules input { min-height: 46px; font-size: 16px; }
+  .setup-center .setup-rules > span { font-size: 13px; padding-bottom: 0; }
+  .setup-center > button { min-height: 52px; font-size: 16px; }
+}
