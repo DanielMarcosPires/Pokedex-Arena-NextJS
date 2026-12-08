@@ -15,7 +15,7 @@ export interface OnlineRoomMessage {
 
 export const ROOM_MESSAGE_TYPES = [
     "request-room-state", "room-state", "guest-ready", "battle-start",
-    "opponent-request", "opponent-choice", "battle-state", "battle-finished", "player-left",
+    "opponent-request", "opponent-choice", "battle-state", "battle-finished", "battle-aborted", "player-left",
 ] as const;
 
 export type RoomMessageType = (typeof ROOM_MESSAGE_TYPES)[number];
