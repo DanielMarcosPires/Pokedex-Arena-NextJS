@@ -1,8 +1,18 @@
 import type { SimulatorRequest } from "../simulator/pokemonShowdownSimulator";
 
+export type RequestKind = "wait" | "teamPreview" | "move" | "switch";
+
+export function getRequestKind(request: SimulatorRequest): RequestKind {
+    if (request.wait) return "wait";
+    if (request.teamPreview) return "teamPreview";
+    if (request.forceSwitch?.some(Boolean)) return "switch";
+    if (request.active?.length) return "move";
+    return "wait";
+}
+
 export function createInitialChoices(request: SimulatorRequest): string[] {
-    const isWaiting = Boolean((request as { wait?: boolean }).wait);
-    if (isWaiting || request.teamPreview) {
+    const kind = getRequestKind(request);
+    if (kind === "wait" || kind === "teamPreview") {
         return [];
     }
 
@@ -14,7 +24,7 @@ export function createInitialChoices(request: SimulatorRequest): string[] {
         return [];
     }
 
-    const forced = forceSwitch?.some(Boolean) ?? false;
+    const forced = kind === "switch";
     let reserves = (request.side?.pokemon ?? []).filter(p => !p.active && !p.condition.includes("fnt") && Number.parseFloat(p.condition) > 0).length;
     const activeMembers = (request.side?.pokemon ?? []).filter(p => p.active);
     return Array.from({ length: count }, (_, index) => {
