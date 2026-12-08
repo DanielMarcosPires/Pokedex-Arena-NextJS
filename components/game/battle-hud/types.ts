@@ -39,7 +39,7 @@ export interface HudState {
     activeMoveEffect: RenderedMoveEffect;
     introTimer: number;
     victoryElapsed: number;
-    winnerSide: BattleSide;
+    winnerSide: BattleSide | "none";
     message: string;
 }
 
@@ -79,7 +79,7 @@ export const INITIAL_HUD: HudState = {
     activeMoveEffect: EMPTY_MOVE_EFFECT,
     introTimer: 0,
     victoryElapsed: 0,
-    winnerSide: "player",
+    winnerSide: "none",
     message: "",
 };
 
@@ -181,39 +181,6 @@ function isRenderedMoveEffect(value: unknown): value is RenderedMoveEffect {
     );
 }
 
-function hasAlivePartySlot(party: PartySlotSummary[]): boolean {
-    return party.some((slot) => {
-        if (!slot || typeof slot !== "object") return false;
-        const record = slot as unknown as Record<string, unknown>;
-        const hp =
-            typeof record.currentHp === "number"
-                ? record.currentHp
-                : typeof record.hp === "number"
-                  ? record.hp
-                  : 0;
-        return Number.isFinite(hp) && hp > 0;
-    });
-}
-
-function reconcileWinnerSide(
-    phase: HudPhase,
-    candidateWinner: BattleSide,
-    playerParty: PartySlotSummary[],
-    enemyParty: PartySlotSummary[]
-): BattleSide {
-    if (phase !== "finished") {
-        return candidateWinner;
-    }
-
-    const playerAlive = hasAlivePartySlot(playerParty);
-    const enemyAlive = hasAlivePartySlot(enemyParty);
-
-    if (!playerAlive && enemyAlive) return "enemy";
-    if (!enemyAlive && playerAlive) return "player";
-
-    return candidateWinner;
-}
-
 export function mergeHudState(prev: HudState, payload: unknown): HudState {
     if (!payload || typeof payload !== "object") return prev;
     const data = payload as Partial<HudState>;
@@ -275,16 +242,9 @@ export function mergeHudState(prev: HudState, payload: unknown): HudState {
         Number.isFinite(data.victoryElapsed)
             ? Math.max(0, data.victoryElapsed)
             : prev.victoryElapsed;
-    const rawWinnerSide =
-        data.winnerSide === "player" || data.winnerSide === "enemy"
-            ? data.winnerSide
-            : prev.winnerSide;
-    const nextWinnerSide = reconcileWinnerSide(
-        nextPhase,
-        rawWinnerSide,
-        nextPlayerParty,
-        nextEnemyParty
-    );
+    const nextWinnerSide = nextPhase !== "finished" ? "none" :
+        data.winnerSide === "player" || data.winnerSide === "enemy" || data.winnerSide === "none"
+            ? data.winnerSide : prev.winnerSide;
     const nextEnemyTypes = Array.isArray(data.enemyTypes)
         ? data.enemyTypes
         : prev.enemyTypes;
