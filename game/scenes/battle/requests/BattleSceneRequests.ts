@@ -175,16 +175,6 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         return this.getCombatantNumericHp(combatant) <= 0;
     }
 
-    private hasAliveCombatants(party: readonly CombatantHpLike[]): boolean {
-        if (!Array.isArray(party)) return false;
-        for (let i = 0; i < party.length; i += 1) {
-            if (this.getCombatantNumericHp(party[i]) > 0) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private countAvailableBenchPokemon(): number {
         const actives = this.activePlayerIndexes;
         const pendingSwitches = this.pendingPlayerSwitches;
@@ -212,12 +202,6 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
     }
 
     protected resolveBattleWinnerSide(explicitWinnerSide: WinnerSide): WinnerSide {
-        const playerAlive = this.hasAliveCombatants(this.playerParty);
-        const enemyAlive = this.hasAliveCombatants(this.enemyParty);
-
-        if (!playerAlive && enemyAlive) return "enemy";
-        if (!enemyAlive && playerAlive) return "player";
-        if (!playerAlive && !enemyAlive) return "none";
         return explicitWinnerSide;
     }
 
@@ -225,7 +209,8 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.moveAnimationQueue = [];
     }
 
-    protected finalizeBattleWithWinner(_explicitWinnerSide: WinnerSide = "none"): void {
+    protected finalizeBattleWithWinner(explicitWinnerSide: WinnerSide = "none"): void {
+        this.winnerSide = explicitWinnerSide;
         this.resetSequentialOnlineTurn();
         this.phase = "finished";
         this.clearTransientBattleState();
@@ -408,7 +393,15 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
     }
 
     private recoverFromInvalidSwitch(): void {
-        this.resetSequentialOnlineTurn();
+        this.pendingRemoteOwnerChoice = "";
+        this.pendingRemoteOpponentChoice = "";
+        this.acceptedRemoteRequest = -1;
+        if (this.remoteRequestPayload) {
+            this.remoteRequestPayload = { ...this.remoteRequestPayload, rqid: ++this.remoteRequestSequence };
+        }
+        this.pendingChoices = this.pendingChoices.map(choice => choice === "pass" ? "pass" : "");
+        this.currentRequestSlot = Math.max(0, findFirstEmptyIndex(this.pendingChoices));
+        this.updateRequestedMoves(this.currentRequestSlot);
         const currentRequest = this.hasSimulatorRequest
             ? toRequestShape(this.simulatorRequest)
             : DEFAULT_REQUEST_SHAPE;
@@ -706,9 +699,10 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
             this.recoverFromInvalidSwitch();
             return;
         }
-        this.resetSequentialOnlineTurn();
-        this.phase = "finished";
-        this.clearTransientBattleState();
+        if (this.phase === "finished") return;
+        if (this.remoteOpponent && /\[Invalid choice\]|\[Unavailable choice\]|Can\x27t (?:move|switch)/i.test(error.message)) {
+            this.recoverFromInvalidSwitch();
+        }
         this.statusMessage = `Erro na batalha: ${error.message}`;
         this.emitBattleState();
     }
