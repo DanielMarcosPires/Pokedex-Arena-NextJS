@@ -222,29 +222,11 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         request: SimulatorRequestShape,
         slot: number
     ): boolean {
-        if (slot >= 0 && slot < request.forceSwitch.length) {
-            if (Boolean(request.forceSwitch[slot])) {
-                return true;
-            }
-        }
-        if (slot >= 0 && slot < this.forceSwitchSlots.length) {
-            if (Boolean(this.forceSwitchSlots[slot])) {
-                return true;
-            }
-        }
-        const actives = this.activePlayerIndexes;
-        if (slot >= 0 && slot < actives.length) {
-            const partyIdx = actives[slot];
-            if (partyIdx >= 0 && partyIdx < this.playerParty.length) {
-                return this.isCombatantFainted(this.playerParty[partyIdx]);
-            }
-        }
-        return false;
+        return Boolean(request.forceSwitch[slot]);
     }
 
     private needsForcedSwitch(request: SimulatorRequestShape): boolean {
         if (this.phase === "finished") return false;
-        if (this.countAvailableBenchPokemon() <= 0) return false;
         return this.hasForceSwitchFlag(request);
     }
 
