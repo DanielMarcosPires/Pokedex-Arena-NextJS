@@ -87,10 +87,6 @@ function toErrorInstance(err: unknown): Error {
     return new Error(text.length > 0 ? text : "Erro desconhecido no simulador.");
 }
 
-function containsNumber(list: readonly number[], target: number): boolean {
-    return list.includes(target);
-}
-
 function findFirstEmptyIndex(list: readonly string[]): number {
     return list.findIndex((choice) => readNonEmptyStr(choice, "").length === 0);
 }
@@ -170,32 +166,6 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
 
     private isCombatantFainted(combatant: CombatantHpLike): boolean {
         return this.getCombatantNumericHp(combatant) <= 0;
-    }
-
-    private countAvailableBenchPokemon(): number {
-        const actives = this.activePlayerIndexes;
-        const pendingSwitches = this.pendingPlayerSwitches;
-        let available = 0;
-
-        for (let i = 0; i < this.playerParty.length; i += 1) {
-            if (this.isCombatantFainted(this.playerParty[i])) {
-                continue;
-            }
-            if (containsNumber(actives, i)) {
-                continue;
-            }
-            let alreadyQueued = false;
-            for (let j = 0; j < pendingSwitches.length; j += 1) {
-                if (readFiniteNum(pendingSwitches[j].partyIndex, -1) === i) {
-                    alreadyQueued = true;
-                    break;
-                }
-            }
-            if (!alreadyQueued) {
-                available += 1;
-            }
-        }
-        return available;
     }
 
     protected resolveBattleWinnerSide(explicitWinnerSide: WinnerSide): WinnerSide {
@@ -658,11 +628,12 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         if (forced) {
             const slotCount = Math.max(
                 1,
-                forceSwitchFlags.length,
-                this.pendingChoices.length,
-                this.activePlayerIndexes.length
+                forceSwitchFlags.length
             );
-            let remainingBench = this.countAvailableBenchPokemon();
+            let remainingBench = requestShape.side.pokemon.filter(pokemon =>
+                !pokemon.active && !pokemon.condition.includes("fnt") &&
+                Number.parseFloat(pokemon.condition) > 0
+            ).length;
             const forcedChoices: string[] = [];
             for (let i = 0; i < slotCount; i += 1) {
                 const slotNeedsSwitch = this.isSlotForcedToSwitch(requestShape, i);
@@ -674,6 +645,11 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
                 }
             }
             this.pendingChoices = forcedChoices;
+            this.forceSwitchSlots = forcedChoices.map(choice => choice === "");
+            if (allChoicesPopulated(forcedChoices)) {
+                this.submitSimulatorChoice(forcedChoices.join(", "));
+                return;
+            }
             const firstEmptyForced = findFirstEmptyIndex(this.pendingChoices);
             this.currentRequestSlot =
                 firstEmptyForced >= 0 ? firstEmptyForced : 0;
