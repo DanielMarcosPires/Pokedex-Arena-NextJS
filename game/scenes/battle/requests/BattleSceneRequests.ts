@@ -332,10 +332,7 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         }
 
         const isImmediateSwitch =
-            sanitized.indexOf("switch ") === 0 &&
-            (this.hasForceSwitchFlag(currentRequest) ||
-                this.turnPhases.phase === "final" ||
-                this.turnPhases.phase === "resolution");
+            this.hasForceSwitchFlag(currentRequest);
 
         if (isImmediateSwitch) {
             this.advanceTurnPhaseBeforeExec(false);
