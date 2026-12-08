@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { ObjectPokemon } from "@/game/pokemon/objectPokemon";
-import type { BattleRuleset } from "@/game/battle/pokemonShowdownSimulator";
+import type { SimulatorRequest, BattleRuleset } from "@/game/battle/pokemonShowdownSimulator";
 import { TeamBuilderPanel } from "./team-builder/TeamBuilderPanel";
 import { OnlineRoomPanel } from "./online/battle/OnlineRoomPanel";
 import { OnlineBattleView } from "./online/battle/OnlineBattleView";
@@ -12,7 +12,6 @@ import { createRoomCode } from "@/game/online/supabaseRoom";
 import { useOnlineRoomSession } from "./game-canvas/useOnlineRoomSession";
 import {
     useBattleEngineLifecycle,
-    type BattleRequestPayload,
 } from "./game-canvas/useBattleEngineLifecycle";
 import { useTeamBuilderState } from "./game-canvas/useTeamBuilderState";
 import { BattleArenaStage } from "./game-canvas/BattleArenaStage";
@@ -49,7 +48,7 @@ const IDLE_ONLINE_SETUP: OnlineBattleSetupState = {
     active: false,
 };
 
-const EMPTY_BATTLE_REQUEST: BattleRequestPayload = {};
+const EMPTY_BATTLE_REQUEST: SimulatorRequest = { phase: "", prompt: "", availableActions: [], active: [], forceSwitch: [], teamPreview: false, rqid: 0, side: { pokemon: [] } };
 
 function hasTowerBattle(override: TowerBattleOverride): boolean {
     return (
@@ -142,10 +141,6 @@ export function GameCanvas() {
         useState<TowerBattleOverride>(EMPTY_TOWER_BATTLE);
     const [pool, setPool] = useState<SelectablePokemon[]>([]);
     const [battleRuleset, setBattleRuleset] = useState<BattleRuleset>(DEFAULT_RULESET);
-    const [onlineBattleSetup, setOnlineBattleSetup] =
-        useState<OnlineBattleSetupState>(IDLE_ONLINE_SETUP);
-    const [onlineBattleRequest, setOnlineBattleRequest] =
-        useState<BattleRequestPayload>(EMPTY_BATTLE_REQUEST);
 
     const [showOnlineLobby, setShowOnlineLobby] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -179,6 +174,10 @@ export function GameCanvas() {
         setOnlineRoomError,
         roomBusy,
         onlineBattleState,
+        onlineBattleSetup,
+        setOnlineBattleSetup,
+        onlineBattleRequest,
+        setOnlineBattleRequest,
         updateOnlineRoom,
         sendRoomState,
         ownRoomReady,
@@ -220,6 +219,7 @@ export function GameCanvas() {
 
     const { sceneRef, hud, startingBattle, stopBattleEngine } = useBattleEngineLifecycle({
         canvasRef,
+        roomSceneStateRef,
         mode,
         setMode,
         towerBattle,
