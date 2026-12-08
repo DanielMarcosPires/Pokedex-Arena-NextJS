@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { TYPE_STYLES, DEFAULT_STYLE } from "@/styles/type_styles";
 import { PokemonActionModal, type PokemonMoveOption } from "./PokemonActionModal";
 import { PokeballWatermark } from "./PokeballWatermark";
 import type { PokemonMoveSummary, PokemonStats } from "@/game/pokemon/Pokemon";
@@ -244,7 +245,7 @@ export function PartySlotsPreview({
                         </span>
                         <div className="flex flex-wrap justify-center gap-1">
                             {poke.types.map((type) => (
-                                <span key={type} className="rounded border border-slate-600 bg-slate-950/70 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-300">{type}</span>
+                                <span key={type} className={`rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${(TYPE_STYLES[type.trim().toLowerCase()] ?? DEFAULT_STYLE).badge}`}>{type}</span>
                             ))}
                         </div>
                         <span
