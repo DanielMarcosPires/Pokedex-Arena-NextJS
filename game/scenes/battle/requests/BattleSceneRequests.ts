@@ -109,6 +109,7 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
     private remoteRequestSequence = 0;
     private remoteRequestPayload: SimulatorRequest | null = null;
     private acceptedRemoteRequest = -1;
+    private publishedRemoteRequest = -1;
     private hasLastRemoteOpponentRequest = false;
     private manualSwitchActive = false;
 
@@ -124,6 +125,7 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.pendingRemoteOwnerChoice = "";
         this.pendingRemoteOpponentChoice = "";
         this.remoteRequestPayload = null;
+        this.publishedRemoteRequest = -1;
         this.acceptedRemoteRequest = -1;
         this.hasLastRemoteOpponentRequest = false;
         this.manualSwitchActive = false;
@@ -133,18 +135,16 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         if (!this.remoteOpponent) return;
         this.remoteRequestPayload = { ...request, rqid: ++this.remoteRequestSequence };
         this.hasLastRemoteOpponentRequest = true;
-        this.engine.events.emit(
-            "battle:remote-request",
-            { ...this.remoteRequestPayload }
-        );
+        this.emitCachedRemoteOpponentRequest();
     }
 
-    private emitCachedRemoteOpponentRequest(): void {
-        if (!this.remoteOpponent || !this.hasLastRemoteOpponentRequest || !this.remoteRequestPayload) return;
-        this.engine.events.emit(
-            "battle:remote-request",
-            { ...this.remoteRequestPayload }
-        );
+    protected emitCachedRemoteOpponentRequest(): void {
+        const request = this.remoteRequestPayload;
+        if (!this.remoteOpponent || !this.hasLastRemoteOpponentRequest || !request ||
+            this.phase === "finished" || this.isBusy() ||
+            this.publishedRemoteRequest === request.rqid) return;
+        this.publishedRemoteRequest = request.rqid;
+        this.engine.events.emit("battle:remote-request", { ...request });
     }
 
     private isBusy(): boolean {
@@ -231,7 +231,7 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
     }
 
     public submitRemoteOpponentChoice(choice: string, rqid?: number): void {
-        if (!this.remoteRequestPayload || rqid !== this.remoteRequestPayload.rqid || rqid === this.acceptedRemoteRequest) return;
+        if (!this.remoteRequestPayload || rqid !== this.remoteRequestPayload.rqid || rqid !== this.publishedRemoteRequest || rqid === this.acceptedRemoteRequest) return;
         if (!this.remoteOpponent) {
             throw new Error("Esta batalha não possui um oponente remoto.");
         }
