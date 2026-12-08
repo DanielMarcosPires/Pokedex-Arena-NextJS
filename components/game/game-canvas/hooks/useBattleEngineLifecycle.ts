@@ -8,6 +8,7 @@ import {
     type RefObject,
     type SetStateAction,
 } from "react";
+import type { SceneState } from "./useOnlineRoomSession";
 import { Engine } from "@/game/engine/core/Engine";
 import type { BattleRuleset } from "@/game/battle/pokemonShowdownSimulator";
 import { BattleScene } from "@/game/scenes/BattleScene";
@@ -65,13 +66,14 @@ const EMPTY_PAYLOAD: BattlePayloadEntry = {
 
 interface UseBattleEngineLifecycleParams {
     canvasRef: RefObject<HTMLCanvasElement>;
+    roomSceneStateRef: RefObject<SceneState>;
     mode: BattleEngineMode;
     setMode: Dispatch<SetStateAction<BattleEngineMode>>;
     towerBattle: TowerBattleOverride;
     setTowerBattle: Dispatch<SetStateAction<TowerBattleOverride>>;
     onlineBattleSetup: OnlineBattleSetupState;
     setOnlineBattleSetup: Dispatch<SetStateAction<OnlineBattleSetupState>>;
-    setOnlineBattleRequest: Dispatch<SetStateAction<BattleRequestPayload>>;
+    setOnlineBattleRequest: Dispatch<SetStateAction<RemoteSimulatorRequest>>;
     onlineRoomRef: RefObject<OnlineRoomSession>;
     updateOnlineRoom: (
         updater:
@@ -169,6 +171,7 @@ function resetRoomReadinessOnError(room: ActiveOnlineRoomSession): ActiveOnlineR
 
 export function useBattleEngineLifecycle({
     canvasRef,
+    roomSceneStateRef,
     mode,
     setMode,
     towerBattle,
@@ -345,6 +348,7 @@ export function useBattleEngineLifecycle({
                     }
                 );
                 sceneRef.current = scene;
+                roomSceneStateRef.current = { active: true, scene };
                 hasSceneRef.current = true;
                 hasActiveEngineRef.current = true;
 
@@ -442,7 +446,7 @@ export function useBattleEngineLifecycle({
                             );
                     }
                     actions.setOnlineBattleSetup(IDLE_ONLINE_SETUP);
-                    actions.setOnlineBattleRequest({});
+                    actions.setOnlineBattleRequest({ phase: "", prompt: "", availableActions: [], active: [], forceSwitch: [], teamPreview: false, rqid: 0, side: { pokemon: [] } });
                     actions.setMode("setup");
                 } else {
                     actions.setError(message);
@@ -455,6 +459,7 @@ export function useBattleEngineLifecycle({
 
         return () => {
             cancelled = true;
+            roomSceneStateRef.current = { active: false };
             stopBattleEngine();
         };
     }, [
@@ -462,6 +467,7 @@ export function useBattleEngineLifecycle({
         towerBattle,
         onlineBattleSetup,
         canvasRef,
+        roomSceneStateRef,
         onlineRoomRef,
         stopBattleEngine,
     ]);
