@@ -578,9 +578,6 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.targetingMoveSlot = -1;
         this.manualSwitchActive = false;
 
-        const requestedByPartyIndex = this.mapRequestedPokemonByPartyIndex(
-            requestShape.side.pokemon
-        );
         this.scheduleRequestPokemonSync(request);
         this.syncPartyTypesForGeneration();
 
@@ -599,65 +596,13 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         const forceSwitchFlags = requestShape.forceSwitch;
         if (activeSlotCount === 0 && !anyBooleanTrue(forceSwitchFlags)) return;
 
-        if (activeSlotCount > 0) {
-            this.prepareSlotsAndTurnPhase(
-                request,
-                requestedByPartyIndex
-            );
-        } else {
-            const slotCount = Math.max(1, forceSwitchFlags.length);
-
-            const nextChoices: string[] = [];
-            const nextForceSwitch: boolean[] = [];
-
-            for (let i = 0; i < slotCount; i += 1) {
-                const isForced = Boolean(forceSwitchFlags[i]);
-
-                nextChoices.push(isForced ? "" : "pass");
-                nextForceSwitch.push(isForced);
-            }
-
-            this.pendingChoices = nextChoices;
-            this.forceSwitchSlots = nextForceSwitch;
-            this.switchOnlyRequest = true;
-        }
-
-        const firstEmptyAfterInit = findFirstEmptyIndex(this.pendingChoices);
-        this.currentRequestSlot = firstEmptyAfterInit >= 0 ? firstEmptyAfterInit : 0;
+        this.prepareSlotsAndTurnPhase(request);
+        const firstEmpty = findFirstEmptyIndex(this.pendingChoices);
+        this.currentRequestSlot = Math.max(0, firstEmpty);
         this.updateRequestedMoves(this.currentRequestSlot);
-
         const forced = this.needsForcedSwitch(requestShape);
-        if (forced) {
-            const slotCount = Math.max(
-                1,
-                forceSwitchFlags.length
-            );
-            let remainingBench = requestShape.side.pokemon.filter(pokemon =>
-                !pokemon.active && !pokemon.condition.includes("fnt") &&
-                Number.parseFloat(pokemon.condition) > 0
-            ).length;
-            const forcedChoices: string[] = [];
-            for (let i = 0; i < slotCount; i += 1) {
-                const slotNeedsSwitch = this.isSlotForcedToSwitch(requestShape, i);
-                if (slotNeedsSwitch && remainingBench > 0) {
-                    forcedChoices.push("");
-                    remainingBench -= 1;
-                } else {
-                    forcedChoices.push("pass");
-                }
-            }
-            this.pendingChoices = forcedChoices;
-            this.forceSwitchSlots = forcedChoices.map(choice => choice === "");
-            if (allChoicesPopulated(forcedChoices)) {
-                this.submitSimulatorChoice(forcedChoices.join(", "));
-                return;
-            }
-            const firstEmptyForced = findFirstEmptyIndex(this.pendingChoices);
-            this.currentRequestSlot =
-                firstEmptyForced >= 0 ? firstEmptyForced : 0;
-        } else if (allChoicesPopulated(this.pendingChoices)) {
-            const pendingChoice = this.getPendingSimulatorChoice();
-            this.submitSimulatorChoice(pendingChoice.length > 0 ? pendingChoice : "pass");
+        if (this.pendingChoices.length > 0 && allChoicesPopulated(this.pendingChoices)) {
+            this.submitSimulatorChoice(this.getPendingSimulatorChoice());
             return;
         }
 
