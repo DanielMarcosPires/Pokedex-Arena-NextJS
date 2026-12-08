@@ -71,3 +71,13 @@ test("a forced second slot preserves the first slot as pass", () => {
         side: { pokemon: party },
     })), ["pass", ""]);
 });
+
+import { getRequestKind } from "../game/battle/turn/requestChoices.ts";
+
+test("request lifecycle prioritizes wait, preview and forced switches", () => {
+    assert.equal(getRequestKind(request({ wait: true, active: [active], forceSwitch: [true] })), "wait");
+    assert.equal(getRequestKind(request({ teamPreview: true })), "teamPreview");
+    assert.equal(getRequestKind(request({ active: [active], forceSwitch: [true] })), "switch");
+    assert.equal(getRequestKind(request({ active: [active] })), "move");
+    assert.equal(getRequestKind(request()), "wait");
+});
