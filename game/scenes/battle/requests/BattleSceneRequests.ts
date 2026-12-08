@@ -114,7 +114,6 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
     private remoteRequestPayload: SimulatorRequest | null = null;
     private acceptedRemoteRequest = -1;
     private hasLastRemoteOpponentRequest = false;
-    private flushingRemoteChoices = false;
     private manualSwitchActive = false;
 
     protected startBattleMusic(): void {
@@ -131,7 +130,6 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.remoteRequestPayload = null;
         this.acceptedRemoteRequest = -1;
         this.hasLastRemoteOpponentRequest = false;
-        this.flushingRemoteChoices = false;
         this.manualSwitchActive = false;
     }
 
@@ -156,8 +154,7 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
     private isBusy(): boolean {
         return (
             readFiniteNum(this.introTimer, 0) > 0 ||
-            this.hasPendingMoveAnimations ||
-            this.flushingRemoteChoices
+            this.hasPendingMoveAnimations
         );
     }
 
@@ -293,103 +290,14 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
             return;
         }
 
-        this.acceptedRemoteRequest = rqid;
         const currentRequest = toRequestShape(this.remoteRequestPayload);
-
-        if (sanitized.indexOf("team ") === 0) {
-            if (!currentRequest.teamPreview) return;
-            this.executeImmediateOpponentChoice(sanitized, "A preparar a equipa...");
-            return;
-        }
-
-        const isImmediateSwitch =
-            this.hasForceSwitchFlag(currentRequest);
-
-        if (isImmediateSwitch) {
-            this.advanceTurnPhaseBeforeExec(false);
-            this.executeImmediateOpponentChoice(sanitized, "A batalha está a decorrer...");
-            return;
-        }
-
-        this.pendingRemoteOpponentChoice = sanitized;
-
-        if (this.hasPendingMoveAnimations || this.flushingRemoteChoices) {
-            return;
-        }
-
-        if (
-            readNonEmptyStr(this.pendingRemoteOwnerChoice, "").length === 0 &&
-            !this.needsForcedSwitch(currentRequest)
-        ) {
-            this.phase = "choosing";
-            const chooserName = readNonEmptyStr(this.choosingPokemon.name, "Pokémon");
-            this.statusMessage = `O que ${chooserName} vai fazer?`;
-            this.emitBattleState();
-        }
-
-        void this.tryFlushRemoteTurnChoices();
-    }
-
-    private executeImmediateOpponentChoice(choice: string, status: string): void {
-        this.phase = "executing";
-        this.statusMessage = status;
-        this.emitBattleState();
-        void this.simulator.chooseOpponent(choice).catch((err) =>
-            this.handleSimulatorError(toErrorInstance(err))
-        );
-    }
-
-    private async tryFlushRemoteTurnChoices(): Promise<void> {
-        if (this.flushingRemoteChoices || this.hasPendingMoveAnimations) return;
-
-        const currentRequest = this.hasSimulatorRequest
-            ? toRequestShape(this.simulatorRequest)
-            : DEFAULT_REQUEST_SHAPE;
-        const hostWaiting = findFirstEmptyIndex(this.pendingChoices) >= 0;
-        const ownerChoice = readNonEmptyStr(this.pendingRemoteOwnerChoice, "");
-        const opponentChoice = readNonEmptyStr(this.pendingRemoteOpponentChoice, "");
-        const hasForceSwitch = this.hasForceSwitchFlag(currentRequest);
-        const hasAnyRemoteChoice =
-            ownerChoice.length > 0 || opponentChoice.length > 0;
-
-        const readyToFlush =
-            (ownerChoice.length > 0 && opponentChoice.length > 0) ||
-            (!hostWaiting && hasAnyRemoteChoice) ||
-            (hasForceSwitch && hasAnyRemoteChoice);
-
-        if (!readyToFlush) return;
-
-        this.flushingRemoteChoices = true;
-        this.pendingRemoteOwnerChoice = "";
-        this.pendingRemoteOpponentChoice = "";
-
-        this.advanceTurnPhaseBeforeExec(false);
-        this.phase = "executing";
-        this.statusMessage = "A batalha está a decorrer...";
-        this.emitBattleState();
-
-        try {
-            if (ownerChoice.length > 0) await this.simulator.choose(ownerChoice);
-            if (opponentChoice.length > 0) {
-                await this.simulator.chooseOpponent(opponentChoice);
-            }
-        } catch (error) {
-            const err = toErrorInstance(error);
-            if (isInvalidSwitchError(err)) {
-                this.recoverFromInvalidSwitch();
-                return;
-            }
-            this.handleSimulatorError(err);
-        } finally {
-            this.flushingRemoteChoices = false;
-            if (
-                !this.hasPendingMoveAnimations &&
-                (readNonEmptyStr(this.pendingRemoteOwnerChoice, "").length > 0 ||
-                    readNonEmptyStr(this.pendingRemoteOpponentChoice, "").length > 0)
-            ) {
-                void this.tryFlushRemoteTurnChoices();
-            }
-        }
+        if (sanitized.startsWith("team ") !== currentRequest.teamPreview) return;
+        this.acceptedRemoteRequest = rqid;
+        // Showdown waits for the other side when necessary. Do not change
+        // the host's selection phase when only the guest has submitted.
+        void this.simulator.chooseOpponent(sanitized).catch(error => {
+            this.handleSimulatorError(toErrorInstance(error));
+        });
     }
 
     private recoverFromInvalidSwitch(): void {
@@ -663,21 +571,8 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         }
 
         if (this.remoteOpponent && !isTeamPreview) {
+            if (this.isHostTurnLocked()) return;
             this.pendingRemoteOwnerChoice = choice;
-            const hasForceSwitch = this.hasForceSwitchFlag(currentRequest);
-            if (readNonEmptyStr(this.pendingRemoteOpponentChoice, "").length === 0) {
-                this.phase = hasForceSwitch ? "switching" : "executing";
-                this.statusMessage = `A aguardar ${this.enemyLabel} escolher...`;
-            } else {
-                this.phase = "executing";
-                this.statusMessage = "A batalha está a decorrer...";
-            }
-            this.emitBattleState();
-            if (!hasForceSwitch) {
-                this.emitCachedRemoteOpponentRequest();
-            }
-            void this.tryFlushRemoteTurnChoices();
-            return;
         }
 
         this.advanceTurnPhaseBeforeExec(isTeamPreview);
@@ -709,6 +604,9 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
 
     protected handleSimulatorRequest(request: SimulatorRequest): void {
         this.simulatorRequest = request;
+        if (this.remoteOpponent && (request.teamPreview || request.active?.length || request.forceSwitch?.some(Boolean))) {
+            this.pendingRemoteOwnerChoice = "";
+        }
 
         this.hasSimulatorRequest = true;
 
@@ -827,9 +725,6 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.emitCachedRemoteOpponentRequest();
         this.emitBattleState();
 
-        if (readNonEmptyStr(this.pendingRemoteOpponentChoice, "").length > 0) {
-            void this.tryFlushRemoteTurnChoices();
-        }
     }
 
     protected updateRequestedMoves(slot: number): void {
