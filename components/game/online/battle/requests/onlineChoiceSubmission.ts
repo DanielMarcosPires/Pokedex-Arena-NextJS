@@ -11,14 +11,18 @@ export function createInitialChoices(request: SimulatorRequest): string[] {
     const count = Math.max(activeCount, forceSwitch ? forceSwitch.length : 0);
 
     if (count === 0) {
-        return [""];
+        return [];
     }
 
+    const forced = forceSwitch?.some(Boolean) ?? false;
+    let reserves = (request.side?.pokemon ?? []).filter(p => !p.active && !p.condition.includes("fnt") && Number.parseFloat(p.condition) > 0).length;
     return Array.from({ length: count }, (_, index) => {
-        if (forceSwitch && forceSwitch.length > 0) {
-            return forceSwitch[index] ? "" : "pass";
+        if (forced) {
+            if (!forceSwitch?.[index] || reserves <= 0) return "pass";
+            reserves--;
+            return "";
         }
-        return index < activeCount ? "" : "pass";
+        return request.active?.[index] ? "" : "pass";
     });
 }
 
