@@ -487,7 +487,7 @@ export function GameCanvas() {
 
             <TeamBuilderPanel
                 rulesControls={<div className="setup-rules flex flex-wrap items-end gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                <label className="flex flex-col gap-1 text-xs font-semibold text-slate-300">
+                {/* <label className="flex flex-col gap-1 text-xs font-semibold text-slate-300">
                     Geração
                     <select
                         value={battleRuleset.generation}
@@ -504,7 +504,7 @@ export function GameCanvas() {
                     >
                         {generationOptionsNodes}
                     </select>
-                </label>
+                </label> */}
 
                 <label className="flex flex-col gap-1 text-xs font-semibold text-slate-300">
                     Formato
@@ -527,7 +527,7 @@ export function GameCanvas() {
                     </select>
                 </label>
 
-                <label className="flex flex-col gap-1 text-xs font-semibold text-slate-300">
+                {/* <label className="flex flex-col gap-1 text-xs font-semibold text-slate-300">
                     Nível
                     <input
                         type="number"
@@ -548,7 +548,7 @@ export function GameCanvas() {
                         }}
                         className="w-24 rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
                     />
-                </label>
+                </label> */}
 
                 <span className="pb-2 text-xs text-slate-500">
                     {isConnectedSession

@@ -25,7 +25,7 @@ export default function ThemeShell({ children }: { children: React.ReactNode }) 
       className="site-shell min-h-dvh min-w-0 w-full flex flex-col"
       style={{ backgroundImage: pageBackground}}
     >
-      <div className="site-navigation"><Header/></div>
+      {/* <div className="site-navigation"></div> */}
       <main className="flex-1 min-w-0 flex flex-col">{children}</main>
     </div>
   );
