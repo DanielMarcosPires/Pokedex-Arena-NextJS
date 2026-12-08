@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { PokemonStats } from "@/game/pokemon/Pokemon";
 import { PartySlotsPreview, type SelectablePokemon } from "./PartySlotsPreview";
 import { PokemonActionModal, type PokemonMoveOption } from "./PokemonActionModal";
 import { PokemonPickerModal } from "./PokemonPickerModal";
 
 interface TeamBuilderPanelProps {
+    rulesControls?: ReactNode;
+    onToggleOnlineLobby?: () => void;
+    onlineLobbyOpen?: boolean;
     pool: SelectablePokemon[];
     playerTeam: SelectablePokemon[];
     enemyTeam: SelectablePokemon[];
@@ -68,6 +71,9 @@ function resolvePrimaryActionLabel(params: {
 }
 
 export function TeamBuilderPanel({
+    rulesControls,
+    onToggleOnlineLobby,
+    onlineLobbyOpen,
     pool,
     playerTeam,
     enemyTeam,
@@ -125,80 +131,8 @@ export function TeamBuilderPanel({
 
     return (
         <div className="setup-builder w-full space-y-4 text-slate-100">
-            <div className="setup-builder-toolbar flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/90 p-4">
-                <div>
-                    <h2 className="text-base font-bold text-white sm:text-lg">
-                        Preparação da Batalha
-                    </h2>
-                    <p className="text-xs text-slate-400">
-                        Clique em um slot vazio para escolher um Pokémon e configurar seus golpes.
-                    </p>
-                    {minimumTeamSize > 1 ? (
-                        <p className="mt-1 text-xs text-amber-300">
-                            O formato de dupla exige pelo menos {minimumTeamSize} Pokémon por equipe.
-                        </p>
-                    ) : null}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                    {!onlineMode ? (
-                        <>
-                            <button
-                                type="button"
-                                onClick={() => setTargetSide("player")}
-                                className={`rounded-md px-3 py-2 text-xs font-semibold transition ${
-                                    targetSide === "player"
-                                        ? "bg-sky-500 text-slate-950"
-                                        : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                                }`}
-                            >
-                                Seu Time ({playerTeam.length}/{maxSlots})
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => setTargetSide("enemy")}
-                                className={`rounded-md px-3 py-2 text-xs font-semibold transition ${
-                                    targetSide === "enemy"
-                                        ? "bg-rose-500 text-slate-950"
-                                        : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                                }`}
-                            >
-                                Adversário ({enemyTeam.length}/{maxSlots})
-                            </button>
-                        </>
-                    ) : null}
-
-                    <button
-                        type="button"
-                        disabled={isTeamFull || pool.length === 0}
-                        onClick={() => onRandomizeOne(effectiveSide)}
-                        className="rounded-md border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                        Sortear Aleatório
-                    </button>
-
-                    <button
-                        type="button"
-                        disabled={activeTeam.length === 0}
-                        onClick={() => onClearTeam(effectiveSide)}
-                        className="rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                        Limpar
-                    </button>
-
-                    <button
-                        type="button"
-                        disabled={!canStart}
-                        onClick={onStartBattle}
-                        className="rounded-lg bg-sky-400 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                        {primaryActionLabel}
-                    </button>
-                </div>
-            </div>
-
-            <div className={`setup-teams grid grid-cols-1 gap-4 ${onlineMode ? "" : "lg:grid-cols-2"}`}>
+            <div className={`setup-three-columns ${onlineMode ? "setup-connected" : ""}`}>
+                <section className="setup-side">
                 <PartySlotsPreview
                     title="Seu Time"
                     accentClass="text-sky-300"
@@ -211,7 +145,18 @@ export function TeamBuilderPanel({
                     onRemoveAt={(idx) => onRemovePokemon("player", idx)}
                     onUpdateMovesAt={(idx, moves) => onUpdateMoves("player", idx, moves)}
                 />
+                <div className="setup-side-actions">
+                    <button type="button" disabled={playerTeam.length >= maxSlots || !pool.length} onClick={() => onRandomizeOne("player")}>Randomizar</button>
+                    <button type="button" disabled={!playerTeam.length} onClick={() => onClearTeam("player")}>Limpar</button>
+                </div>
+                </section>
+                <section className="setup-center">
+                    {rulesControls}
+                    <button type="button" disabled={!canStart} onClick={onStartBattle} className="rounded-lg bg-sky-400 p-3 text-sm font-bold text-slate-950 disabled:opacity-40">{primaryActionLabel}</button>
+                    {!onlineMode && <button type="button" onClick={onToggleOnlineLobby} aria-expanded={onlineLobbyOpen} className="rounded-lg border border-violet-500 bg-violet-950/40 p-3 text-sm font-bold text-violet-200">{onlineLobbyOpen ? "Fechar sala online" : "Sala online"}</button>}
+                </section>
                 {!onlineMode ? (
+                    <section className="setup-side">
                     <PartySlotsPreview
                         title="Time Adversário"
                         accentClass="text-rose-300"
@@ -224,6 +169,11 @@ export function TeamBuilderPanel({
                         onRemoveAt={(idx) => onRemovePokemon("enemy", idx)}
                         onUpdateMovesAt={(idx, moves) => onUpdateMoves("enemy", idx, moves)}
                     />
+                    <div className="setup-side-actions">
+                        <button type="button" disabled={enemyTeam.length >= maxSlots || !pool.length} onClick={() => onRandomizeOne("enemy")}>Randomizar</button>
+                        <button type="button" disabled={!enemyTeam.length} onClick={() => onClearTeam("enemy")}>Limpar</button>
+                    </div>
+                    </section>
                 ) : null}
             </div>
 
