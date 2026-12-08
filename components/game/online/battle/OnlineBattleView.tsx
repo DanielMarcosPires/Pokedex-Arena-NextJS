@@ -231,6 +231,7 @@ export function OnlineBattleView({
             isDoubles: battleState.isDoubles,
             isGuestControl: isGuest,
             targetOptions: choices.pendingTarget.targets.map(target => ({
+                choice: String(target.choice),
                 name: target.label,
                 side: target.side,
                 partyIndex: target.partyIndex,
