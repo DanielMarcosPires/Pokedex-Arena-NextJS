@@ -80,3 +80,23 @@ body {
   .setup-header, .setup-teams { grid-template-columns: minmax(0,1fr); }
   .setup-modes { grid-column: 1; grid-row: auto; }
 }
+
+.setup-three-columns { display:grid; grid-template-columns:minmax(0,1fr) minmax(140px,.55fr) minmax(0,1fr); gap:12px; align-items:start; }
+.setup-three-columns.setup-connected { grid-template-columns:minmax(0,1fr) minmax(140px,.55fr); }
+.setup-side,.setup-center { min-width:0; display:flex; flex-direction:column; gap:8px; }
+.setup-center .setup-rules { display:flex; flex-direction:column; align-items:stretch; }
+.setup-center .setup-rules input,.setup-center .setup-rules select { width:100%; min-width:0; }
+.setup-side-actions { display:flex; gap:6px; }
+.setup-side-actions button { flex:1; min-height:40px; padding:6px; border:1px solid #475569; border-radius:8px; background:#1e293b; font-size:12px; }
+.setup-side-actions button:disabled { opacity:.4; }
+@media (orientation:landscape) and (max-height:600px) {
+ .site-shell:has(.game-setup) .site-navigation { display:none; }
+ .setup-three-columns { gap:6px; grid-template-columns:minmax(0,1fr) minmax(130px,.65fr) minmax(0,1fr); }
+ .setup-three-columns .setup-slots { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .setup-center .setup-rules > span { font-size:10px; padding:0; }
+ .setup-center > button { padding:8px 4px; min-height:40px; }
+}
+@media (orientation:portrait) and (max-width:767px), (max-width:480px) {
+ .setup-three-columns,.setup-three-columns.setup-connected { grid-template-columns:minmax(0,1fr); }
+ .setup-center { order:-1; }
+}
