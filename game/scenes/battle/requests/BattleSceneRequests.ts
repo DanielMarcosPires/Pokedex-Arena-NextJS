@@ -248,17 +248,12 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         // Showdown waits for the other side when necessary. Do not change
         // the host's selection phase when only the guest has submitted.
         void this.simulator.chooseOpponent(sanitized).catch(error => {
-            this.handleSimulatorError(toErrorInstance(error));
+            this.handleSimulatorError(toErrorInstance(error), "opponent");
         });
     }
 
     private recoverFromInvalidSwitch(): void {
         this.pendingRemoteOwnerChoice = "";
-        this.pendingRemoteOpponentChoice = "";
-        this.acceptedRemoteRequest = -1;
-        if (this.remoteRequestPayload) {
-            this.remoteRequestPayload = { ...this.remoteRequestPayload, rqid: ++this.remoteRequestSequence };
-        }
         this.pendingChoices = this.pendingChoices.map(choice => choice === "pass" ? "pass" : "");
         this.currentRequestSlot = Math.max(0, findFirstEmptyIndex(this.pendingChoices));
         this.updateRequestedMoves(this.currentRequestSlot);
@@ -535,19 +530,26 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.emitBattleState();
 
         void this.simulator.choose(choice).catch((err) =>
-            this.handleSimulatorError(toErrorInstance(err))
+            this.handleSimulatorError(toErrorInstance(err), "player")
         );
     }
 
-    protected handleSimulatorError(error: Error): void {
-        if (isInvalidSwitchError(error) && this.phase !== "finished") {
-            this.pendingChoices = this.pendingChoices.map(choice => choice === "pass" ? "pass" : "");
-            this.currentRequestSlot = Math.max(0, findFirstEmptyIndex(this.pendingChoices));
-            this.recoverFromInvalidSwitch();
+    protected handleSimulatorError(error: Error, side?: "player" | "opponent"): void {
+        if (this.phase === "finished") return;
+        const invalidChoice = isInvalidSwitchError(error) ||
+            /\[Invalid choice\]|\[Unavailable choice\]|Can't (?:move|switch)/i.test(error.message);
+        if (invalidChoice && side === "opponent" && this.remoteOpponent) {
+            if (this.remoteRequestPayload) {
+                this.acceptedRemoteRequest = -1;
+                this.remoteRequestPayload = {
+                    ...this.remoteRequestPayload,
+                    rqid: ++this.remoteRequestSequence,
+                };
+                this.emitCachedRemoteOpponentRequest();
+            }
             return;
         }
-        if (this.phase === "finished") return;
-        if (this.remoteOpponent && /\[Invalid choice\]|\[Unavailable choice\]|Can\x27t (?:move|switch)/i.test(error.message)) {
+        if (invalidChoice && (side === "player" || !this.remoteOpponent)) {
             this.recoverFromInvalidSwitch();
         }
         this.statusMessage = `Erro na batalha: ${error.message}`;
