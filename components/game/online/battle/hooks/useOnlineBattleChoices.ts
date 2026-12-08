@@ -1,3 +1,4 @@
+import { getRequestKind } from "@/game/battle/turn/requestChoices";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BattleCombatant } from "@/game/battle/BattleStats";
 import type { HudState } from "@/components/game/battle-hud/types";
@@ -148,7 +149,8 @@ export function useOnlineBattleChoices({
         request.active ? request.active.length : 0,
         request.forceSwitch ? request.forceSwitch.length : 0
     );
-    const isForceSwitch = Boolean(request.forceSwitch?.some(Boolean));
+    const kind = getRequestKind(request);
+    const isForceSwitch = kind === "switch";
     const partyRequests = useMemo(() => request.side?.pokemon ?? [], [request]);
 
     const activePartyIndexByRequest = useMemo(
@@ -215,7 +217,7 @@ export function useOnlineBattleChoices({
         await submitChoiceValue(formatChoicesPayload(nextChoices));
     }
 
-    const teamPreview = Boolean(request.teamPreview);
+    const teamPreview = kind === "teamPreview";
 
     useEffect(() => {
         if (
@@ -248,7 +250,7 @@ export function useOnlineBattleChoices({
         (hasSubmittedRef.current && isSameRequest(submittedRequestRef.current, request));
 
     const hasPendingRequestChoice =
-        !teamPreview &&
+        (kind === "move" || kind === "switch") &&
         slotCount > 0 &&
         currentSlot >= 0 &&
         !alreadySubmittedCurrentRequest;
