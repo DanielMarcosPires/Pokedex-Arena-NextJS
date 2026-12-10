@@ -1,4 +1,4 @@
-import type { Scene } from "./Scene";
+﻿import type { Scene } from "./Scene";
 import type { Engine } from "../core/Engine";
 
 export class TestScene implements Scene {
@@ -69,8 +69,8 @@ export class TestScene implements Scene {
       16,
       {
         color: "#cbd5e1", font: "14px sans-serif",
-        align: "center",
-        baseline: "alphabetic"
+        align: "left",
+        baseline: "top"
       }
     );
   }
