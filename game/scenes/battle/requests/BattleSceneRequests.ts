@@ -1,3 +1,4 @@
+import { getRequestKind } from "../../../battle/turn/requestChoices";
 import { ONLINE_BATTLE_MUSIC } from "../../../battle/audio/onlineBattleMusic";
 import { BattleSceneRequestSync } from "./BattleSceneRequestSync";
 import {
@@ -87,10 +88,6 @@ function toErrorInstance(err: unknown): Error {
     return new Error(text.length > 0 ? text : "Erro desconhecido no simulador.");
 }
 
-function containsNumber(list: readonly number[], target: number): boolean {
-    return list.includes(target);
-}
-
 function findFirstEmptyIndex(list: readonly string[]): number {
     return list.findIndex((choice) => readNonEmptyStr(choice, "").length === 0);
 }
@@ -113,8 +110,8 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
     private remoteRequestSequence = 0;
     private remoteRequestPayload: SimulatorRequest | null = null;
     private acceptedRemoteRequest = -1;
+    private publishedRemoteRequest = -1;
     private hasLastRemoteOpponentRequest = false;
-    private flushingRemoteChoices = false;
     private manualSwitchActive = false;
 
     protected startBattleMusic(): void {
@@ -129,9 +126,9 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.pendingRemoteOwnerChoice = "";
         this.pendingRemoteOpponentChoice = "";
         this.remoteRequestPayload = null;
+        this.publishedRemoteRequest = -1;
         this.acceptedRemoteRequest = -1;
         this.hasLastRemoteOpponentRequest = false;
-        this.flushingRemoteChoices = false;
         this.manualSwitchActive = false;
     }
 
@@ -139,25 +136,22 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         if (!this.remoteOpponent) return;
         this.remoteRequestPayload = { ...request, rqid: ++this.remoteRequestSequence };
         this.hasLastRemoteOpponentRequest = true;
-        this.engine.events.emit(
-            "battle:remote-request",
-            { ...this.remoteRequestPayload }
-        );
+        this.emitCachedRemoteOpponentRequest();
     }
 
-    private emitCachedRemoteOpponentRequest(): void {
-        if (!this.remoteOpponent || !this.hasLastRemoteOpponentRequest || !this.remoteRequestPayload) return;
-        this.engine.events.emit(
-            "battle:remote-request",
-            { ...this.remoteRequestPayload }
-        );
+    protected emitCachedRemoteOpponentRequest(): void {
+        const request = this.remoteRequestPayload;
+        if (!this.remoteOpponent || !this.hasLastRemoteOpponentRequest || !request ||
+            this.phase === "finished" || this.isBusy() ||
+            this.publishedRemoteRequest === request.rqid) return;
+        this.publishedRemoteRequest = request.rqid;
+        this.engine.events.emit("battle:remote-request", { ...request });
     }
 
     private isBusy(): boolean {
         return (
             readFiniteNum(this.introTimer, 0) > 0 ||
-            this.hasPendingMoveAnimations ||
-            this.flushingRemoteChoices
+            this.hasPendingMoveAnimations
         );
     }
 
@@ -175,49 +169,7 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         return this.getCombatantNumericHp(combatant) <= 0;
     }
 
-    private hasAliveCombatants(party: readonly CombatantHpLike[]): boolean {
-        if (!Array.isArray(party)) return false;
-        for (let i = 0; i < party.length; i += 1) {
-            if (this.getCombatantNumericHp(party[i]) > 0) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private countAvailableBenchPokemon(): number {
-        const actives = this.activePlayerIndexes;
-        const pendingSwitches = this.pendingPlayerSwitches;
-        let available = 0;
-
-        for (let i = 0; i < this.playerParty.length; i += 1) {
-            if (this.isCombatantFainted(this.playerParty[i])) {
-                continue;
-            }
-            if (containsNumber(actives, i)) {
-                continue;
-            }
-            let alreadyQueued = false;
-            for (let j = 0; j < pendingSwitches.length; j += 1) {
-                if (readFiniteNum(pendingSwitches[j].partyIndex, -1) === i) {
-                    alreadyQueued = true;
-                    break;
-                }
-            }
-            if (!alreadyQueued) {
-                available += 1;
-            }
-        }
-        return available;
-    }
-
     protected resolveBattleWinnerSide(explicitWinnerSide: WinnerSide): WinnerSide {
-        const playerAlive = this.hasAliveCombatants(this.playerParty);
-        const enemyAlive = this.hasAliveCombatants(this.enemyParty);
-
-        if (!playerAlive && enemyAlive) return "enemy";
-        if (!enemyAlive && playerAlive) return "player";
-        if (!playerAlive && !enemyAlive) return "none";
         return explicitWinnerSide;
     }
 
@@ -225,7 +177,8 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.moveAnimationQueue = [];
     }
 
-    protected finalizeBattleWithWinner(_explicitWinnerSide: WinnerSide = "none"): void {
+    protected finalizeBattleWithWinner(explicitWinnerSide: WinnerSide = "none"): void {
+        this.winnerSide = explicitWinnerSide;
         this.resetSequentialOnlineTurn();
         this.phase = "finished";
         this.clearTransientBattleState();
@@ -240,44 +193,12 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         request: SimulatorRequestShape,
         slot: number
     ): boolean {
-        if (slot >= 0 && slot < request.forceSwitch.length) {
-            if (Boolean(request.forceSwitch[slot])) {
-                return true;
-            }
-        }
-        if (slot >= 0 && slot < this.forceSwitchSlots.length) {
-            if (Boolean(this.forceSwitchSlots[slot])) {
-                return true;
-            }
-        }
-        const actives = this.activePlayerIndexes;
-        if (slot >= 0 && slot < actives.length) {
-            const partyIdx = actives[slot];
-            if (partyIdx >= 0 && partyIdx < this.playerParty.length) {
-                return this.isCombatantFainted(this.playerParty[partyIdx]);
-            }
-        }
-        return false;
+        return Boolean(request.forceSwitch[slot]);
     }
 
     private needsForcedSwitch(request: SimulatorRequestShape): boolean {
         if (this.phase === "finished") return false;
-        if (this.countAvailableBenchPokemon() <= 0) return false;
-        if (this.hasForceSwitchFlag(request)) return true;
-        if (anyBooleanTrue(this.forceSwitchSlots)) return true;
-        if (this.isCombatantFainted(this.player)) return true;
-        if (this.isCombatantFainted(this.choosingPokemon)) return true;
-
-        const activeList = this.activePlayerIndexes;
-        for (let i = 0; i < activeList.length; i += 1) {
-            const idx = activeList[i];
-            if (idx >= 0 && idx < this.playerParty.length) {
-                if (this.isCombatantFainted(this.playerParty[idx])) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return this.hasForceSwitchFlag(request);
     }
 
     private syncForcedSwitchPhaseIfNeeded(request: SimulatorRequestShape): boolean {
@@ -311,7 +232,7 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
     }
 
     public submitRemoteOpponentChoice(choice: string, rqid?: number): void {
-        if (!this.remoteRequestPayload || rqid !== this.remoteRequestPayload.rqid || rqid === this.acceptedRemoteRequest) return;
+        if (!this.remoteRequestPayload || rqid !== this.remoteRequestPayload.rqid || rqid !== this.publishedRemoteRequest || rqid === this.acceptedRemoteRequest) return;
         if (!this.remoteOpponent) {
             throw new Error("Esta batalha não possui um oponente remoto.");
         }
@@ -322,110 +243,21 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
             return;
         }
 
-        this.acceptedRemoteRequest = rqid;
         const currentRequest = toRequestShape(this.remoteRequestPayload);
-
-        if (sanitized.indexOf("team ") === 0) {
-            if (!currentRequest.teamPreview) return;
-            this.executeImmediateOpponentChoice(sanitized, "A preparar a equipa...");
-            return;
-        }
-
-        const isImmediateSwitch =
-            sanitized.indexOf("switch ") === 0 &&
-            (this.hasForceSwitchFlag(currentRequest) ||
-                this.turnPhases.phase === "final" ||
-                this.turnPhases.phase === "resolution");
-
-        if (isImmediateSwitch) {
-            this.advanceTurnPhaseBeforeExec(false);
-            this.executeImmediateOpponentChoice(sanitized, "A batalha está a decorrer...");
-            return;
-        }
-
-        this.pendingRemoteOpponentChoice = sanitized;
-
-        if (this.hasPendingMoveAnimations || this.flushingRemoteChoices) {
-            return;
-        }
-
-        if (
-            readNonEmptyStr(this.pendingRemoteOwnerChoice, "").length === 0 &&
-            !this.needsForcedSwitch(currentRequest)
-        ) {
-            this.phase = "choosing";
-            const chooserName = readNonEmptyStr(this.choosingPokemon.name, "Pokémon");
-            this.statusMessage = `O que ${chooserName} vai fazer?`;
-            this.emitBattleState();
-        }
-
-        void this.tryFlushRemoteTurnChoices();
-    }
-
-    private executeImmediateOpponentChoice(choice: string, status: string): void {
-        this.phase = "executing";
-        this.statusMessage = status;
-        this.emitBattleState();
-        void this.simulator.chooseOpponent(choice).catch((err) =>
-            this.handleSimulatorError(toErrorInstance(err))
-        );
-    }
-
-    private async tryFlushRemoteTurnChoices(): Promise<void> {
-        if (this.flushingRemoteChoices || this.hasPendingMoveAnimations) return;
-
-        const currentRequest = this.hasSimulatorRequest
-            ? toRequestShape(this.simulatorRequest)
-            : DEFAULT_REQUEST_SHAPE;
-        const hostWaiting = findFirstEmptyIndex(this.pendingChoices) >= 0;
-        const ownerChoice = readNonEmptyStr(this.pendingRemoteOwnerChoice, "");
-        const opponentChoice = readNonEmptyStr(this.pendingRemoteOpponentChoice, "");
-        const hasForceSwitch = this.hasForceSwitchFlag(currentRequest);
-        const hasAnyRemoteChoice =
-            ownerChoice.length > 0 || opponentChoice.length > 0;
-
-        const readyToFlush =
-            (ownerChoice.length > 0 && opponentChoice.length > 0) ||
-            (!hostWaiting && hasAnyRemoteChoice) ||
-            (hasForceSwitch && hasAnyRemoteChoice);
-
-        if (!readyToFlush) return;
-
-        this.flushingRemoteChoices = true;
-        this.pendingRemoteOwnerChoice = "";
-        this.pendingRemoteOpponentChoice = "";
-
-        this.advanceTurnPhaseBeforeExec(false);
-        this.phase = "executing";
-        this.statusMessage = "A batalha está a decorrer...";
-        this.emitBattleState();
-
-        try {
-            if (ownerChoice.length > 0) await this.simulator.choose(ownerChoice);
-            if (opponentChoice.length > 0) {
-                await this.simulator.chooseOpponent(opponentChoice);
-            }
-        } catch (error) {
-            const err = toErrorInstance(error);
-            if (isInvalidSwitchError(err)) {
-                this.recoverFromInvalidSwitch();
-                return;
-            }
-            this.handleSimulatorError(err);
-        } finally {
-            this.flushingRemoteChoices = false;
-            if (
-                !this.hasPendingMoveAnimations &&
-                (readNonEmptyStr(this.pendingRemoteOwnerChoice, "").length > 0 ||
-                    readNonEmptyStr(this.pendingRemoteOpponentChoice, "").length > 0)
-            ) {
-                void this.tryFlushRemoteTurnChoices();
-            }
-        }
+        if (sanitized.startsWith("team ") !== currentRequest.teamPreview) return;
+        this.acceptedRemoteRequest = rqid;
+        // Showdown waits for the other side when necessary. Do not change
+        // the host's selection phase when only the guest has submitted.
+        void this.simulator.chooseOpponent(sanitized).catch(error => {
+            this.handleSimulatorError(toErrorInstance(error), "opponent");
+        });
     }
 
     private recoverFromInvalidSwitch(): void {
-        this.resetSequentialOnlineTurn();
+        this.pendingRemoteOwnerChoice = "";
+        this.pendingChoices = this.pendingChoices.map(choice => choice === "pass" ? "pass" : "");
+        this.currentRequestSlot = Math.max(0, findFirstEmptyIndex(this.pendingChoices));
+        this.updateRequestedMoves(this.currentRequestSlot);
         const currentRequest = this.hasSimulatorRequest
             ? toRequestShape(this.simulatorRequest)
             : DEFAULT_REQUEST_SHAPE;
@@ -687,21 +519,8 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         }
 
         if (this.remoteOpponent && !isTeamPreview) {
+            if (this.isHostTurnLocked()) return;
             this.pendingRemoteOwnerChoice = choice;
-            const hasForceSwitch = this.hasForceSwitchFlag(currentRequest);
-            if (readNonEmptyStr(this.pendingRemoteOpponentChoice, "").length === 0) {
-                this.phase = hasForceSwitch ? "switching" : "executing";
-                this.statusMessage = `A aguardar ${this.enemyLabel} escolher...`;
-            } else {
-                this.phase = "executing";
-                this.statusMessage = "A batalha está a decorrer...";
-            }
-            this.emitBattleState();
-            if (!hasForceSwitch) {
-                this.emitCachedRemoteOpponentRequest();
-            }
-            void this.tryFlushRemoteTurnChoices();
-            return;
         }
 
         this.advanceTurnPhaseBeforeExec(isTeamPreview);
@@ -712,26 +531,54 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.emitBattleState();
 
         void this.simulator.choose(choice).catch((err) =>
-            this.handleSimulatorError(toErrorInstance(err))
+            this.handleSimulatorError(toErrorInstance(err), "player")
         );
     }
 
-    protected handleSimulatorError(error: Error): void {
-        if (isInvalidSwitchError(error) && this.phase !== "finished") {
-            this.pendingChoices = this.pendingChoices.map(choice => choice === "pass" ? "pass" : "");
-            this.currentRequestSlot = Math.max(0, findFirstEmptyIndex(this.pendingChoices));
-            this.recoverFromInvalidSwitch();
+    protected handleSimulatorError(error: Error, side?: "player" | "opponent"): void {
+        if (this.phase === "finished") return;
+        const invalidChoice = isInvalidSwitchError(error) ||
+            /\[Invalid choice\]|\[Unavailable choice\]|Can't (?:move|switch)/i.test(error.message);
+        if (invalidChoice && side === "opponent" && this.remoteOpponent) {
+            if (this.remoteRequestPayload) {
+                this.acceptedRemoteRequest = -1;
+                this.remoteRequestPayload = {
+                    ...this.remoteRequestPayload,
+                    rqid: ++this.remoteRequestSequence,
+                };
+                this.emitCachedRemoteOpponentRequest();
+            }
             return;
         }
-        this.resetSequentialOnlineTurn();
-        this.phase = "finished";
-        this.clearTransientBattleState();
+        if (invalidChoice && (side === "player" || !this.remoteOpponent)) {
+            this.recoverFromInvalidSwitch();
+        }
         this.statusMessage = `Erro na batalha: ${error.message}`;
         this.emitBattleState();
     }
 
+    protected onAnimationQueueSettled(): void {
+        if (this.phase === "finished" || !this.hasDeferredBattleRequest) return;
+        if (this.isHostTurnLocked()) return;
+        const slot = findFirstEmptyIndex(this.pendingChoices);
+        if (slot < 0) return;
+        this.currentRequestSlot = slot;
+        this.updateRequestedMoves(slot);
+        const forced = Boolean(this.forceSwitchSlots[slot]);
+        this.phase = forced ? "switching" : "choosing";
+        this.setBattleMessage(forced
+            ? "Escolhe um Pokémon para continuar."
+            : `O que ${this.choosingPokemon.name} vai fazer?`);
+    }
+
     protected handleSimulatorRequest(request: SimulatorRequest): void {
+        if (this.phase === "finished") return;
+        const kind = getRequestKind(request);
+        this.hasDeferredBattleRequest = false;
         this.simulatorRequest = request;
+        if (this.remoteOpponent && kind !== "wait") {
+            this.pendingRemoteOwnerChoice = "";
+        }
 
         this.hasSimulatorRequest = true;
 
@@ -749,13 +596,20 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.targetingMoveSlot = -1;
         this.manualSwitchActive = false;
 
-        const requestedByPartyIndex = this.mapRequestedPokemonByPartyIndex(
-            requestShape.side.pokemon
-        );
         this.scheduleRequestPokemonSync(request);
         this.syncPartyTypesForGeneration();
 
-        if (requestShape.teamPreview) {
+        if (kind === "wait") {
+            this.pendingChoices = [];
+            this.forceSwitchSlots = [];
+            this.switchOnlyRequest = false;
+            this.phase = "executing";
+            if (!this.hasPendingMoveAnimations) this.setBattleMessage("A aguardar o simulador...");
+            this.emitBattleState();
+            return;
+        }
+
+        if (kind === "teamPreview") {
             let order = "";
             for (let i = 0; i < this.playerParty.length; i += 1) {
                 order += String(i + 1);
@@ -766,63 +620,13 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
 
         // Active indexes are updated by confirmed switch protocol events.
 
-        const activeSlotCount = requestShape.active.length;
-        const forceSwitchFlags = requestShape.forceSwitch;
-        if (activeSlotCount === 0 && !anyBooleanTrue(forceSwitchFlags)) return;
-
-        if (activeSlotCount > 0) {
-            this.prepareSlotsAndTurnPhase(
-                request,
-                requestedByPartyIndex
-            );
-        } else {
-            const slotCount = Math.max(1, forceSwitchFlags.length);
-
-            const nextChoices: string[] = [];
-            const nextForceSwitch: boolean[] = [];
-
-            for (let i = 0; i < slotCount; i += 1) {
-                const isForced = Boolean(forceSwitchFlags[i]);
-
-                nextChoices.push(isForced ? "" : "pass");
-                nextForceSwitch.push(isForced);
-            }
-
-            this.pendingChoices = nextChoices;
-            this.forceSwitchSlots = nextForceSwitch;
-            this.switchOnlyRequest = true;
-        }
-
-        const firstEmptyAfterInit = findFirstEmptyIndex(this.pendingChoices);
-        this.currentRequestSlot = firstEmptyAfterInit >= 0 ? firstEmptyAfterInit : 0;
+        this.prepareSlotsAndTurnPhase(request);
+        const firstEmpty = findFirstEmptyIndex(this.pendingChoices);
+        this.currentRequestSlot = Math.max(0, firstEmpty);
         this.updateRequestedMoves(this.currentRequestSlot);
-
         const forced = this.needsForcedSwitch(requestShape);
-        if (forced) {
-            const slotCount = Math.max(
-                1,
-                forceSwitchFlags.length,
-                this.pendingChoices.length,
-                this.activePlayerIndexes.length
-            );
-            let remainingBench = this.countAvailableBenchPokemon();
-            const forcedChoices: string[] = [];
-            for (let i = 0; i < slotCount; i += 1) {
-                const slotNeedsSwitch = this.isSlotForcedToSwitch(requestShape, i);
-                if (slotNeedsSwitch && remainingBench > 0) {
-                    forcedChoices.push("");
-                    remainingBench -= 1;
-                } else {
-                    forcedChoices.push("pass");
-                }
-            }
-            this.pendingChoices = forcedChoices;
-            const firstEmptyForced = findFirstEmptyIndex(this.pendingChoices);
-            this.currentRequestSlot =
-                firstEmptyForced >= 0 ? firstEmptyForced : 0;
-        } else if (allChoicesPopulated(this.pendingChoices)) {
-            const pendingChoice = this.getPendingSimulatorChoice();
-            this.submitSimulatorChoice(pendingChoice.length > 0 ? pendingChoice : "pass");
+        if (this.pendingChoices.length > 0 && allChoicesPopulated(this.pendingChoices)) {
+            this.submitSimulatorChoice(this.getPendingSimulatorChoice());
             return;
         }
 
@@ -831,6 +635,7 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         }
 
         if (this.hasPendingMoveAnimations) {
+            this.hasDeferredBattleRequest = true;
             return;
         }
 
@@ -850,9 +655,6 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
         this.emitCachedRemoteOpponentRequest();
         this.emitBattleState();
 
-        if (readNonEmptyStr(this.pendingRemoteOpponentChoice, "").length > 0) {
-            void this.tryFlushRemoteTurnChoices();
-        }
     }
 
     protected updateRequestedMoves(slot: number): void {
@@ -860,7 +662,7 @@ export class BattleSceneRequests extends BattleSceneRequestSync {
             ? toRequestShape(this.simulatorRequest)
             : DEFAULT_REQUEST_SHAPE;
         const hasSlot = slot >= 0 && slot < requestShape.active.length;
-        const requestedMoves = hasSlot ? requestShape.active[slot].moves : [];
+        const requestedMoves = hasSlot ? (requestShape.active[slot]?.moves ?? []) : [];
 
         const rawSecondIndex = readFiniteNum(this.activePlayerSecondIndex, -1);
         const activeIndex =

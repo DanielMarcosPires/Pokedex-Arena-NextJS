@@ -330,10 +330,21 @@ export async function dispatchRoomMessage(
         return;
     }
 
+    if (message.type === "battle-aborted" && room.role === "guest") {
+        if (room.ownerId.length > 0 && senderId !== room.ownerId) return;
+        bufferedOpponentRequest = EMPTY_SIMULATOR_REQUEST;
+        h.setOnlineBattleSetup({ active: false });
+        h.setOnlineBattleRequest(EMPTY_SIMULATOR_REQUEST);
+        h.setOnlineBattleState(INITIAL_HUD);
+        h.onError("O anfitrião não conseguiu iniciar a batalha.");
+        h.setMode("setup");
+        return;
+    }
+
     if (message.type === "battle-finished" && room.role === "guest") {
         if (room.ownerId.length > 0 && senderId !== room.ownerId) return;
         bufferedOpponentRequest = EMPTY_SIMULATOR_REQUEST;
-        h.setOnlineBattleState((cur) => ({ ...cur, phase: "finished" }));
+        // The authoritative battle-state carries the final result.
         return;
     }
 

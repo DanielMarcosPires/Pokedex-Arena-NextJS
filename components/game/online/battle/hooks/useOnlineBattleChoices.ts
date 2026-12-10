@@ -1,3 +1,4 @@
+import { getRequestKind } from "@/game/battle/turn/requestChoices";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BattleCombatant } from "@/game/battle/BattleStats";
 import type { HudState } from "@/components/game/battle-hud/types";
@@ -51,7 +52,7 @@ function isSameRequest(
     first: SimulatorRequest,
     second: SimulatorRequest
 ): boolean {
-    return first === second;
+    return first === second || (first.rqid > 0 && first.rqid === second.rqid);
 }
 
 export function useOnlineBattleChoices({
@@ -148,12 +149,13 @@ export function useOnlineBattleChoices({
         request.active ? request.active.length : 0,
         request.forceSwitch ? request.forceSwitch.length : 0
     );
-    const isForceSwitch = Boolean(request.forceSwitch?.some(Boolean));
+    const kind = getRequestKind(request);
+    const isForceSwitch = kind === "switch";
     const partyRequests = useMemo(() => request.side?.pokemon ?? [], [request]);
 
     const activePartyIndexByRequest = useMemo(
-        () => mapRequestPartyIndexes(ownParty, partyRequests, battleState.playerActiveIndexes),
-        [ownParty, partyRequests, battleState.playerActiveIndexes]
+        () => mapRequestPartyIndexes(ownParty, partyRequests, battleState.enemyActiveIndexes),
+        [ownParty, partyRequests, battleState.enemyActiveIndexes]
     );
 
     const usedSwitchIndexes = useMemo(() => getUsedSwitchIndexes(choices), [choices]);
@@ -163,9 +165,9 @@ export function useOnlineBattleChoices({
             resolveActivePartyIndexes({
                 activePartyIndexByRequest,
                 partyRequests,
-                playerActiveIndexes: battleState.playerActiveIndexes,
+                playerActiveIndexes: battleState.enemyActiveIndexes,
             }),
-        [activePartyIndexByRequest, partyRequests, battleState.playerActiveIndexes]
+        [activePartyIndexByRequest, partyRequests, battleState.enemyActiveIndexes]
     );
 
     function setPendingTarget(value: PendingTargetState): void {
@@ -198,6 +200,7 @@ export function useOnlineBattleChoices({
         } catch (error: unknown) {
             hasSubmittedRef.current = false;
             submittedRequestRef.current = request;
+            setChoiceState({ request, choices: createInitialChoices(request) });
             setSubmittedState({ request, submitting: false });
             setChoiceErrorState({
                 request,
@@ -214,7 +217,7 @@ export function useOnlineBattleChoices({
         await submitChoiceValue(formatChoicesPayload(nextChoices));
     }
 
-    const teamPreview = Boolean(request.teamPreview);
+    const teamPreview = kind === "teamPreview";
 
     useEffect(() => {
         if (
@@ -247,7 +250,7 @@ export function useOnlineBattleChoices({
         (hasSubmittedRef.current && isSameRequest(submittedRequestRef.current, request));
 
     const hasPendingRequestChoice =
-        !teamPreview &&
+        (kind === "move" || kind === "switch") &&
         slotCount > 0 &&
         currentSlot >= 0 &&
         !alreadySubmittedCurrentRequest;
@@ -298,7 +301,8 @@ export function useOnlineBattleChoices({
             return;
         }
 
-        setChoice(currentSlot, `move ${moveIndex + 1}`);
+        const target = !isSpreadOrSelfTarget && targets.length === 1 ? targets[0] : undefined;
+        setChoice(currentSlot, `move ${moveIndex + 1}${target && target.choice !== 0 ? ` ${target.choice}` : ""}`);
     }
 
     function handleSwitch(partyIndex: number) {
@@ -313,7 +317,7 @@ export function useOnlineBattleChoices({
             activePartyIndexByRequest,
             activePartyIndexes,
             usedSwitchIndexes,
-            playerPartySummary: battleState.playerParty,
+            playerPartySummary: battleState.enemyParty,
         });
 
         if (simulatorSlotNumber === null) return;

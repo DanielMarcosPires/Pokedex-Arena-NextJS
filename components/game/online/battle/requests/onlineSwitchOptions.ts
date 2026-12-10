@@ -99,7 +99,7 @@ export function buildSwitchOptions(params: {
             disabled:
                 fainted ||
                 isActive ||
-                safeUsed.includes(partyIndex) ||
+                (requestIndex !== undefined && safeUsed.includes(requestIndex)) ||
                 params.submitting,
         };
     });

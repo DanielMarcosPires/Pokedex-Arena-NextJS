@@ -226,6 +226,7 @@ export class BattleScene extends BattleSceneRequests implements Scene {
 
     update(dt: number): void {
         this.tickTimers(dt);
+        this.emitCachedRemoteOpponentRequest();
 
         if (this.activeTerrain !== "none") {
             this.terrainElapsed += dt;
@@ -581,7 +582,7 @@ export class BattleScene extends BattleSceneRequests implements Scene {
                 onOpponentRequest: (request) =>
                     this.handleRemoteOpponentRequest(request),
                 onProtocol: (chunk) => this.handleSimulatorProtocol(chunk),
-                onError: (error) => this.handleSimulatorError(error),
+                onError: (error, side) => this.handleSimulatorError(error, side),
             },
             { player: this.playerLabel, enemy: this.enemyLabel },
             { opponentControl: this.remoteOpponent ? "remote" : "ai" }

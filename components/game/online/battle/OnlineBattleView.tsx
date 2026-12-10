@@ -230,7 +230,12 @@ export function OnlineBattleView({
             activeEnemySecondIndex: foeSecond,
             isDoubles: battleState.isDoubles,
             isGuestControl: isGuest,
-            targetOptions: [],
+            targetOptions: choices.pendingTarget.targets.map(target => ({
+                choice: String(target.choice),
+                name: target.label,
+                side: target.side,
+                partyIndex: target.partyIndex,
+            })),
             switchOptions: view.switchOptions,
             canCancelSwitch: view.canCancel,
             moves,
@@ -252,7 +257,7 @@ export function OnlineBattleView({
             winnerSide: canvasPhase === "finished" ? (isGuest ? (battleState.winnerSide === "player" ? "enemy" : battleState.winnerSide === "enemy" ? "player" : "none") : battleState.winnerSide) : "none",
             controlsLocked: view.locked,
         };
-    }, [battleState, isGuest, view, moves, selfName, foeName, ruleset.level]);
+    }, [battleState, isGuest, view, moves, selfName, foeName, ruleset.level, choices.pendingTarget]);
 
     return (
         <div className="battle-mobile-stage mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-3 px-2 py-2 sm:px-6">
@@ -350,7 +355,7 @@ export function OnlineBattleView({
                                 moveIndex: -1,
                                 targets: [],
                             } as unknown as typeof pending);
-                            const suffix = target.choice > 0 ? ` ${target.choice}` : "";
+                            const suffix = target.choice !== 0 ? ` ${target.choice}` : "";
                             choices.setChoice(slot, `move ${moveNum}${suffix}`);
                         },
                         onRequestSwitch: () => {

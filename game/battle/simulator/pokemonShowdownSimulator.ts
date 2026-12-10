@@ -26,6 +26,7 @@ export interface BattleRuleset {
 }
 
 export interface SimulatorRequest {
+    wait?: boolean;
     phase: string;
     prompt: string;
     availableActions: any;
@@ -57,7 +58,7 @@ export interface PokemonShowdownSimulatorCallbacks {
     onRequest: (request: SimulatorRequest) => void;
     onOpponentRequest: (request: SimulatorRequest) => void;
     onProtocol: (chunk: string) => void;
-    onError: (error: Error) => void;
+    onError: (error: Error, side?: "player" | "opponent") => void;
 }
 
 function readRequest(chunk: string): SimulatorRequest | undefined {
@@ -193,15 +194,14 @@ export class PokemonShowdownSimulator {
 
                 if (side === "player") callbacks.onProtocol(chunk);
                 const request = readRequest(chunk);
+                const protocolError = readProtocolError(chunk);
+                if (protocolError) callbacks.onError(protocolError, side);
                 if (request) {
                     if (side === "player") {
                         callbacks.onRequest(request);
                     } else {
                         callbacks.onOpponentRequest?.(request);
                     }
-                } else {
-                    const protocolError = readProtocolError(chunk);
-                    if (protocolError) callbacks.onError(protocolError);
                 }
             }
         } catch (error) {

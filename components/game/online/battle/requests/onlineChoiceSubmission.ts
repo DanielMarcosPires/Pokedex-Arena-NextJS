@@ -1,26 +1,4 @@
-import type { SimulatorRequest } from "@/game/battle/pokemonShowdownSimulator";
-
-export function createInitialChoices(request: SimulatorRequest): string[] {
-    const isWaiting = Boolean((request as { wait?: boolean }).wait);
-    if (isWaiting || request.teamPreview) {
-        return [];
-    }
-
-    const activeCount = request.active ? request.active.length : 0;
-    const forceSwitch = request.forceSwitch;
-    const count = Math.max(activeCount, forceSwitch ? forceSwitch.length : 0);
-
-    if (count === 0) {
-        return [""];
-    }
-
-    return Array.from({ length: count }, (_, index) => {
-        if (forceSwitch && forceSwitch.length > 0) {
-            return forceSwitch[index] ? "" : "pass";
-        }
-        return index < activeCount ? "" : "pass";
-    });
-}
+export { createInitialChoices } from "../../../../../game/battle/turn/requestChoices.ts";
 
 export function hasCompleteChoices(choices: readonly string[]): boolean {
     if (choices.length === 0) return false;
