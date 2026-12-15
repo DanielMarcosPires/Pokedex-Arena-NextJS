@@ -72,7 +72,7 @@ test("a forced second slot preserves the first slot as pass", () => {
     })), ["pass", ""]);
 });
 
-import { getRequestKind } from "../game/battle/turn/requestChoices.ts";
+import { getRequestKind, availableSwitches } from "../game/battle/turn/requestChoices.ts";
 
 test("request lifecycle prioritizes wait, preview and forced switches", () => {
     assert.equal(getRequestKind(request({ wait: true, active: [active], forceSwitch: [true] })), "wait");
@@ -86,4 +86,12 @@ test("a double switch blocks only the selected reserve after party reordering", 
     const partyByRequest = new Map([[0, 2], [1, 1], [2, 3], [3, 0]]);
     assert.deepEqual(getUsedSwitchIndexes(["switch 3", ""], partyByRequest), [3]);
     assert.deepEqual(getUsedSwitchIndexes(["switch 3", "switch 4"], partyByRequest), [3, 0]);
+});
+
+
+test("locked move continuation prevents switching only for its own slot", () => {
+    const locked = { ...active, moves: [{ move: "Razor Wind", id: "razorwind" }] } as SimulatorRequest["active"][number];
+    const req = request({ active: [locked, active], side: { pokemon: [...allies, member("Eevee", false)] } });
+    assert.equal(availableSwitches(req, ["", ""], index => index).size, 0);
+    assert.deepEqual([...availableSwitches(req, ["move 1", ""], index => index)], [[2, 3]]);
 });
