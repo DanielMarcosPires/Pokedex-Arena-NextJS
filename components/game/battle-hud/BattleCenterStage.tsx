@@ -11,6 +11,7 @@ interface BattleCenterStageProps {
     loading: boolean;
     onPointerDown?: PointerEventHandler<HTMLCanvasElement>;
     children: ReactNode;
+    overlay?: ReactNode;
 }
 
 export function BattleCenterStage({
@@ -18,6 +19,7 @@ export function BattleCenterStage({
     loading,
     onPointerDown,
     children,
+    overlay,
 }: BattleCenterStageProps) {
     return (
         <div className="flex min-w-0 flex-col gap-3">
@@ -30,6 +32,7 @@ export function BattleCenterStage({
                     onPointerDown={onPointerDown}
                     className="block h-full w-full touch-none select-none cursor-pointer object-contain"
                 />
+                {!loading && overlay}
                 {loading && (
                     <div className="absolute inset-0 flex items-center justify-center bg-slate-950/75 text-sm text-slate-200">
                         Carregando batalha...
