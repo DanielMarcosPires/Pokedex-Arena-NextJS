@@ -69,17 +69,15 @@ export async function toPokemonSet(
         );
     }
 
-    if (combatant.moves.length === 0) {
-        throw new Error(`${combatant.name} precisa ter ao menos um golpe configurado.`);
-    }
-
     if (combatant.moves.length > MAX_MOVES_PER_SET) {
         throw new Error(
             `${combatant.name} não pode ter mais de ${MAX_MOVES_PER_SET} golpes configurados.`
         );
     }
 
-    const moves = combatant.moves.map((move) => toMoveId(move.id || move.name));
+    const moves = combatant.moves.length
+        ? combatant.moves.map((move) => toMoveId(move.id || move.name))
+        : ["struggle"];
 
     const abilityId = toDexId(combatant.ability);
     const itemId = toDexId(combatant.item);
