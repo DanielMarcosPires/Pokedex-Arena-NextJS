@@ -21,15 +21,3 @@ export interface BattlePartyMember {
     isActive: boolean;
     isFainted: boolean;
 }
-
-interface SwitchPokemonModalProps {
-    isOpen: boolean;
-    members: BattlePartyMember[];
-    forced: boolean;
-    onClose: () => void;
-    onSelectPokemon: (index: number) => void;
-}
-
-export function SwitchPokemonModal(_props: SwitchPokemonModalProps) {
-    return null;
-}

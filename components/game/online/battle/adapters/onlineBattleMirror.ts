@@ -1,3 +1,4 @@
+import { EMPTY_MOVE_EFFECT, type HudState } from "@/components/game/battle-hud/types";
 import { getArenaLayout, type BattleSide, type RenderedMoveEffect } from "@/game/battle/BattleRenderer";
 import type { Point2D } from "@/game/battle/Moves/MoveEffects";
 
@@ -63,5 +64,28 @@ export function remapMoveEffect(
         ...effect,
         from: remapPoint(effect.from),
         to: remapPoint(effect.to),
+    };
+}
+// Convert the owner's field once. All downstream controls use player = self.
+// The opponent's cursor and move list must never drive local input.
+export function guestField(state: HudState): HudState {
+    return {
+        ...state,
+        playerParty: state.enemyParty,
+        playerActiveIndexes: state.enemyActiveIndexes,
+        playerHp: state.enemyHp,
+        playerMaxHp: state.enemyMaxHp,
+        enemyParty: state.playerParty,
+        enemyActiveIndexes: state.playerActiveIndexes,
+        enemyHp: state.playerHp,
+        enemyMaxHp: state.playerMaxHp,
+        playerStatStages: {},
+        enemyTypes: [],
+        moves: [],
+        selectedMoveIndex: 0,
+        shake: swapSideTimers(state.shake),
+        attackTimer: swapSideTimers(state.attackTimer),
+        activeMoveEffect: remapMoveEffect(state.activeMoveEffect) ?? EMPTY_MOVE_EFFECT,
+        winnerSide: state.winnerSide === "player" ? "enemy" : state.winnerSide === "enemy" ? "player" : "none",
     };
 }

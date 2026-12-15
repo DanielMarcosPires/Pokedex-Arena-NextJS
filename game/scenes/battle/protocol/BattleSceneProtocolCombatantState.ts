@@ -1,3 +1,4 @@
+import { originalPartyIndex } from "../../../battle/turn/partyIdentity";
 import { BattleSceneCore } from "../../battle-scene/BattleSceneCore";
 import { createInitialStatStages, type BattleCombatant } from "../../../battle/BattleStats";
 import { toMoveId } from "../../../battle/pokemonShowdownSimulator";
@@ -85,14 +86,6 @@ export abstract class BattleSceneProtocolCombatantState extends BattleSceneCore 
             } else {
                 this.activePlayerIndex = index;
             }
-            if (slot >= 0 && slot < this.forceSwitchSlots.length) {
-                this.forceSwitchSlots[slot] = false;
-            }
-
-            if (slot < this.pendingChoices.length) {
-                this.pendingChoices[slot] = "";
-            }
-
             this.updateRequestedMoves(slot);
         } else if (slot === 1) {
             this.activeEnemySecondIndex = index;
@@ -104,24 +97,6 @@ export abstract class BattleSceneProtocolCombatantState extends BattleSceneCore 
         if (readNonEmptyStr(condition, "").length > 0) {
             this.updateCondition(member, condition);
         }
-    }
-
-    protected applySubmittedSwitches(): void {
-        const switches = this.pendingPlayerSwitches;
-        if (switches.length === 0) return;
-
-        for (let i = 0; i < switches.length; i += 1) {
-            const item = switches[i];
-            if (item.slot === 1) {
-                this.activePlayerSecondIndex = item.partyIndex;
-            } else {
-                this.activePlayerIndex = item.partyIndex;
-            }
-            if (item.slot >= 0 && item.slot < this.forceSwitchSlots.length) {
-                this.forceSwitchSlots[item.slot] = false;
-            }
-        }
-        this.pendingChoices = [];
     }
 
     protected updatePokemonCondition(actor: string, condition: string): void {
@@ -203,6 +178,8 @@ export abstract class BattleSceneProtocolCombatantState extends BattleSceneCore 
         preferBench: boolean
     ): number {
         const safeActor = readNonEmptyStr(actor, "");
+        const original = originalPartyIndex(safeActor, party.length);
+        if (original !== undefined) return original;
         const colonIndex = safeActor.indexOf(":");
         const nickname =
             colonIndex >= 0

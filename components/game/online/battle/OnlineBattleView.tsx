@@ -1,107 +1,57 @@
 "use client";
 
-import { useEffect, useMemo, type RefObject } from "react";
+import { useEffect, useMemo } from "react";
 import { BattleMusicController } from "@/game/battle/BattleMusic";
 import { ONLINE_BATTLE_MUSIC } from "@/game/battle/audio/onlineBattleMusic";
-import { remapMoveEffect, swapSideTimers } from "./adapters/onlineBattleMirror";
+import { guestField } from "./adapters/onlineBattleMirror";
 import type { BattleCombatant } from "@/game/battle/BattleStats";
 import type { HudState } from "@/components/game/battle-hud/types";
 import type {
     BattleRuleset,
     SimulatorRequest,
-    SimulatorRequestedMove,
 } from "@/game/battle/pokemonShowdownSimulator";
-import type { BattleRenderState, RenderedMoveEffect } from "@/game/battle/BattleRenderer";
-import { BattleStageView, EMPTY_COMBATANT } from "@/components/game/online/battle/OnlineBattleCanvas";
-import { buildValidatedCombatant, getRenderedCombatant, getPokeballSlots, type ChoiceTarget } from "./typescript/onlineBattleRenderAdapter";
-import { buildDisplayMoves, buildOnlineBattleViewModel } from "./typescript/onlineBattleViewModel";
-import { useOnlineBattleChoices } from "./typescript/useOnlineBattleChoices";
+import type { BattleRoomActions } from "../../game-canvas/BattleArenaStage";
+import { VICTORY_MUSIC, buildPokeballSlots } from "@/game/scenes/battle/state/types";
+import type { BattleRenderState } from "@/game/battle/BattleRenderer";
+import { BattleStageView, EMPTY_COMBATANT } from "./BattleStageView";
+import { buildValidatedCombatant, getRenderedCombatant } from "./adapters/onlineBattleRenderAdapter";
+import { buildDisplayMoves, buildOnlineBattleViewModel } from "./state/onlineBattleViewModel";
+import { useOnlineBattleChoices } from "./hooks/useOnlineBattleChoices";
 
 interface OnlineBattleViewProps {
-    role: "host" | "guest";
+    room: BattleRoomActions;
     battleState: HudState;
     request: SimulatorRequest;
     ownerParty: BattleCombatant[];
     guestParty: BattleCombatant[];
-    ownParty: BattleCombatant[];
     ruleset: BattleRuleset;
     playerName: string;
     opponentName: string;
-    canvasContainerRef: RefObject<HTMLDivElement>;
     onSubmitChoice: (choice: string) => Promise<void>;
-    onLeave: () => void;
     onReturnToRoom: () => void;
 }
 
-const EMPTY_MOVE_EFFECT: RenderedMoveEffect = {
-    moveName: "",
-    moveType: "normal",
-    moveCategory: "physical",
-    boostStat: "attack",
-    from: { x: 0, y: 0 },
-    to: { x: 0, y: 0 },
-    elapsed: 0,
-    duration: 0,
-};
-
-function resolveParticipantName(explicitName: string, fallback: string): string {
-    const trimmed = explicitName.trim();
-    return trimmed.length > 0 ? trimmed : fallback;
-}
-
-function resolveEffect(effect: RenderedMoveEffect | null | undefined): RenderedMoveEffect {
-    if (!effect) {
-        return {
-            ...EMPTY_MOVE_EFFECT,
-            from: { x: 0, y: 0 },
-            to: { x: 0, y: 0 },
-        };
-    }
-    return {
-        moveName: effect.moveName,
-        moveType: effect.moveType,
-        moveCategory: effect.moveCategory,
-        boostStat: effect.boostStat,
-        from: { x: effect.from.x, y: effect.from.y },
-        to: { x: effect.to.x, y: effect.to.y },
-        elapsed: effect.elapsed > 0 ? effect.elapsed : 0,
-        duration: effect.duration > 0 ? effect.duration : 0,
-    };
-}
-
+// Adapt the remote stream to the same local perspective used by BattleScene.
 export function OnlineBattleView({
-    role,
-    battleState,
+    room,
+    battleState: snapshot,
     request,
-    ownerParty,
-    guestParty,
-    ownParty,
+    ownerParty: baseFoe,
+    guestParty: baseSelf,
     ruleset,
-    playerName,
-    opponentName,
+    playerName: selfName,
+    opponentName: foeName,
     onSubmitChoice,
-    onLeave,
     onReturnToRoom,
 }: OnlineBattleViewProps) {
-    const isGuest = role === "guest";
+    const battleState = useMemo(() => guestField(snapshot), [snapshot]);
     const finished = battleState.phase === "finished";
     useEffect(() => {
-        if (!isGuest || finished) return;
         const music = new BattleMusicController();
-        music.playLoop(ONLINE_BATTLE_MUSIC.src, ONLINE_BATTLE_MUSIC);
+        const track = finished ? VICTORY_MUSIC : ONLINE_BATTLE_MUSIC;
+        music.playLoop(track.src, track);
         return () => music.destroy();
-    }, [isGuest, finished]);
-
-    const baseSelf = useMemo(() => {
-        if (isGuest) {
-            return guestParty.length > 0 ? guestParty : ownParty;
-        }
-        return ownerParty.length > 0 ? ownerParty : ownParty;
-    }, [isGuest, guestParty, ownerParty, ownParty]);
-
-    const baseFoe = useMemo(() => {
-        return isGuest ? ownerParty : guestParty;
-    }, [isGuest, ownerParty, guestParty]);
+    }, [finished]);
 
     const choices = useOnlineBattleChoices({
         request,
@@ -110,14 +60,10 @@ export function OnlineBattleView({
         onSubmitChoice,
     });
 
-    const submitted = choices.submitting || choices.submittedForRequest === request;
-    const turnPhase =
-        battleState.turnPhase.trim().length > 0 ? battleState.turnPhase : "initial";
-
+    const { submitted } = choices;
     const view = useMemo(
         () =>
             buildOnlineBattleViewModel({
-                isGuest,
                 battleState,
                 request,
                 baseSelf,
@@ -125,7 +71,7 @@ export function OnlineBattleView({
                 choices,
                 submitted,
             }),
-        [isGuest, battleState, request, baseSelf, baseFoe, choices, submitted]
+        [battleState, request, baseSelf, baseFoe, choices, submitted]
     );
 
     const moves = useMemo(
@@ -137,8 +83,6 @@ export function OnlineBattleView({
                 activeMoves: choices.activeMoves,
                 generation: ruleset.generation,
                 activeSelfMoves: view.activeSelf.moves,
-                fallbackMoves: battleState.moves,
-                isGuest,
             }),
         [
             view.phase,
@@ -147,26 +91,15 @@ export function OnlineBattleView({
             choices.activeMoves,
             ruleset.generation,
             view.activeSelf.moves,
-            battleState.moves,
-            isGuest,
         ]
-    );
-
-    const selfName = resolveParticipantName(
-        playerName,
-        isGuest ? "Convidado" : "Anfitrião"
-    );
-    const foeName = resolveParticipantName(
-        opponentName,
-        isGuest ? "Anfitrião" : "Convidado"
     );
 
     const stageState = useMemo((): BattleRenderState => {
         const canvasPhase =
             view.phase === "targeting" ||
-            view.phase === "switching" ||
-            view.phase === "finished" ||
-            view.phase === "choosing"
+                view.phase === "switching" ||
+                view.phase === "finished" ||
+                view.phase === "choosing"
                 ? view.phase
                 : "executing";
 
@@ -207,10 +140,10 @@ export function OnlineBattleView({
             speed: view.activeFoe.speed,
         });
 
-        const selfIndexes = isGuest ? battleState.enemyActiveIndexes : battleState.playerActiveIndexes;
-        const foeIndexes = isGuest ? battleState.playerActiveIndexes : battleState.enemyActiveIndexes;
-        const selfSummary = isGuest ? battleState.enemyParty : battleState.playerParty;
-        const foeSummary = isGuest ? battleState.playerParty : battleState.enemyParty;
+        const selfIndexes = battleState.playerActiveIndexes;
+        const foeIndexes = battleState.enemyActiveIndexes;
+        const selfSummary = battleState.playerParty;
+        const foeSummary = battleState.enemyParty;
         const selfSecond = selfIndexes[1] ?? -1;
         const foeSecond = foeIndexes[1] ?? -1;
 
@@ -229,7 +162,6 @@ export function OnlineBattleView({
             activePlayerSecondIndex: selfSecond,
             activeEnemySecondIndex: foeSecond,
             isDoubles: battleState.isDoubles,
-            isGuestControl: isGuest,
             targetOptions: choices.pendingTarget.targets.map(target => ({
                 choice: String(target.choice),
                 name: target.label,
@@ -243,131 +175,42 @@ export function OnlineBattleView({
             canvasControlsVisible: true,
             moveTargetTypes: [],
             moveTargetTypesSecond: [],
-            playerPokeballs: getPokeballSlots(selfSummary, selfIndexes),
-            enemyPokeballs: getPokeballSlots(foeSummary, foeIndexes),
-            shake: isGuest ? swapSideTimers(battleState.shake) : battleState.shake,
-            attackTimer: isGuest ? swapSideTimers(battleState.attackTimer) : battleState.attackTimer,
+            playerPokeballs: buildPokeballSlots(view.selfParty, selfIndexes),
+            enemyPokeballs: buildPokeballSlots(view.foeParty, foeIndexes),
+            shake: battleState.shake,
+            attackTimer: battleState.attackTimer,
             currentTurn: battleState.currentTurn,
             activeTerrain: battleState.activeTerrain,
             terrainElapsed: battleState.terrainElapsed,
             terrainRemainingTurns: battleState.terrainRemainingTurns,
-            activeMoveEffect: resolveEffect(isGuest ? remapMoveEffect(battleState.activeMoveEffect) : battleState.activeMoveEffect),
+            activeMoveEffect: battleState.activeMoveEffect,
             introTimer: battleState.introTimer,
             victoryElapsed: battleState.victoryElapsed,
-            winnerSide: canvasPhase === "finished" ? (isGuest ? (battleState.winnerSide === "player" ? "enemy" : battleState.winnerSide === "enemy" ? "player" : "none") : battleState.winnerSide) : "none",
+            winnerSide: battleState.winnerSide,
             controlsLocked: view.locked,
         };
-    }, [battleState, isGuest, view, moves, selfName, foeName, ruleset.level, choices.pendingTarget]);
+    }, [battleState, view, moves, selfName, foeName, ruleset.level, choices.pendingTarget]);
 
     return (
-        <div className="battle-mobile-stage mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-3 px-2 py-2 sm:px-6">
-            <div className="battle-toolbar flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/80 bg-slate-900/90 px-4 py-2.5 text-xs text-slate-200">
-                <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 font-semibold text-emerald-300">
-                        BATALHA ONLINE
-                    </span>
-                    <span className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-amber-300">
-                        Turno: {turnPhase} • Fase: {view.phase}
-                    </span>
-                    <span className="text-slate-400">•</span>
-                    <span>
-                        {selfName} ({isGuest ? "Convidado" : "Anfitrião"})
-                    </span>
-                    <span className="text-slate-400">•</span>
-                    <span className="text-slate-300">vs {foeName}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={onReturnToRoom}
-                        className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
-                    >
-                        Voltar à sala
-                    </button>
-                    <button
-                        type="button"
-                        onClick={onLeave}
-                        className="rounded-lg border border-rose-500/40 bg-rose-950/60 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-900/70"
-                    >
-                        Sair da sala
-                    </button>
-                </div>
-            </div>
-
-            <div
-                className={
-                    isGuest
-                        ? "relative rounded-xl shadow-lg ring-2 shadow-cyan-950/40 ring-cyan-400/60"
-                        : "relative rounded-xl ring-1 ring-slate-700/60"
-                }
-            >
-                {isGuest ? (
-                    <div className="pointer-events-none absolute top-2 right-2 z-10 rounded-md border border-cyan-400/40 bg-cyan-950/85 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-cyan-200 backdrop-blur-sm">
-                        Controle do Jogador 2 (Convidado)
-                    </div>
-                ) : null}
-                <BattleStageView
-                    perspective={isGuest ? "guest" : "owner"}
-                    renderState={stageState}
-                    participants={{
-                        ownParty: view.selfParty,
-                        enemyParty: view.foeParty,
-                        ownName: selfName,
-                        enemyName: foeName,
-                    }}
-                    controls={{
-                        locked: view.locked,
-                        onSelectMove: (idx) => {
-                            const reqMove = choices.activeMoves[idx];
-                            if (reqMove) {
-                                const moveOption: SimulatorRequestedMove = {
-                                    move: reqMove.move,
-                                    id: reqMove.move.toLowerCase().replace(/[^a-z0-9]/g, ""),
-                                    pp: 0,
-                                    maxpp: 0,
-                                    target: reqMove.target.length > 0 ? reqMove.target : "normal",
-                                    disabled: reqMove.disabled,
-                                };
-                                choices.handleMove(moveOption, idx);
-                                return;
-                            }
-                            const hasConfiguredMove = idx >= 0 && idx < view.activeSelf.moves.length;
-                            if (hasConfiguredMove) {
-                                const rawSlot = Number(choices.currentSlot);
-                                const slot = rawSlot >= 0 ? rawSlot : 0;
-                                choices.setChoice(slot, `move ${idx + 1}`);
-                            }
-                        },
-                        onSelectTarget: (idx) => {
-                            const pending = choices.pendingTarget;
-                            const target: ChoiceTarget | undefined = pending.targets[idx];
-                            const rawPendingSlot = Number(
-                                (pending as unknown as { slot?: number }).slot
-                            );
-                            const rawCurrentSlot = Number(choices.currentSlot);
-                            const slot =
-                                rawPendingSlot >= 0 ? rawPendingSlot : rawCurrentSlot;
-                            if (pending.moveIndex < 0 || !target || slot < 0) return;
-
-                            const moveNum = pending.moveIndex + 1;
-                            choices.setPendingTarget({
-                                slot: -1,
-                                moveIndex: -1,
-                                targets: [],
-                            } as unknown as typeof pending);
-                            const suffix = target.choice !== 0 ? ` ${target.choice}` : "";
-                            choices.setChoice(slot, `move ${moveNum}${suffix}`);
-                        },
-                        onRequestSwitch: () => {
-                            const rawSlot = Number(choices.currentSlot);
-                            const slot = rawSlot >= 0 ? rawSlot : 0;
-                            choices.setManualSwitchSlot(slot);
-                        },
-                        onSelectSwitch: (partyIndex) => choices.handleSwitch(partyIndex),
-                        onCancelSwitch: () => choices.setManualSwitchSlot(-1),
-                    }}
-                />
-            </div>
-        </div>
+        <BattleStageView
+            hud={battleState}
+            room={{ ...room, retry: choices.retryAutomatic }}
+            onBack={onReturnToRoom}
+            renderState={stageState}
+            participants={{
+                ownParty: view.selfParty,
+                enemyParty: view.foeParty,
+                ownName: selfName,
+                enemyName: foeName,
+            }}
+            controls={{
+                locked: view.locked,
+                onSelectMove: choices.handleMove,
+                onSelectTarget: choices.handleTarget,
+                onRequestSwitch: () => choices.setManualSwitch(true),
+                onSelectSwitch: choices.handleSwitch,
+                onCancelSwitch: () => choices.setManualSwitch(false),
+            }}
+        />
     );
 }

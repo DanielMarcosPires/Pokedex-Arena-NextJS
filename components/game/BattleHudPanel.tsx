@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { HudState } from "./battle-hud/types";
-import { MoveSelector } from "./battle-hud/MoveSelector";
 import { MoveSelectorGrid } from "./battle-hud/MoveSelectorGrid";
 import { PartySwitcherGrid } from "./battle-hud/PartySwitcherGrid";
 import { StatStageBadges } from "./battle-hud/StatStageBadges";
@@ -13,22 +12,17 @@ interface BattleHudPanelProps {
     onSwitchPokemon: (slotIndex: number) => void;
 }
 
-export function BattleHudPanel({
+export function BattleHudPanel(props: BattleHudPanelProps) {
+    return <BattleControls key={props.hud.phase} {...props} />;
+}
+
+function BattleControls({
     hud,
     onSelectMove,
     onSwitchPokemon,
 }: BattleHudPanelProps) {
-    const [activeTab, setActiveTab] = useState<"moves" | "party">("moves");
-
-    useEffect(() => {
-        if (hud.phase === "switching") {
-            setActiveTab("party");
-        } else if (hud.phase === "choosing") {
-            setActiveTab("moves");
-        }
-    }, [hud.phase]);
-
     const isForcedSwitch = hud.phase === "switching";
+    const [activeTab, setActiveTab] = useState<"moves" | "party">(isForcedSwitch ? "party" : "moves");
     const canSwitch = hud.phase === "choosing" || hud.phase === "switching";
     const aliveCount = hud.playerParty.filter((p) => !p.fainted).length;
 

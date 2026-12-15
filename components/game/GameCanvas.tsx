@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { ObjectPokemon } from "@/game/pokemon/objectPokemon";
-import type { SimulatorRequest, BattleRuleset } from "@/game/battle/pokemonShowdownSimulator";
+import { useEffect, useRef, useState } from "react";
+import { loadPokemonPool } from "@/game/pokemon/objectPokemon";
+import type { BattleRuleset } from "@/game/battle/pokemonShowdownSimulator";
 import { TeamBuilderPanel } from "./team-builder/TeamBuilderPanel";
 import { OnlineRoomPanel } from "./online/battle/OnlineRoomPanel";
 import { OnlineBattleView } from "./online/battle/OnlineBattleView";
@@ -17,9 +17,7 @@ import { useTeamBuilderState } from "./game-canvas/useTeamBuilderState";
 import { BattleArenaStage } from "./game-canvas/BattleArenaStage";
 import {
     isActiveRoomSession,
-    type ActiveOnlineRoomSession,
     type OnlineBattleSetupState,
-    type OnlineRoomSession,
     type ParticipantReadiness,
 } from "./game-canvas/onlineRoomValidation";
 import type { BattleCombatant } from "@/game/battle/BattleStats";
@@ -41,27 +39,18 @@ const EMPTY_TOWER_BATTLE: TowerBattleOverride = {
     playerId: "p1",
     playerParty: [],
     enemyParty: [],
-    onVictory: (_updatedPlayerParty: BattleCombatant[], _didWin: boolean): void => {},
+    onVictory: () => {},
 };
 
 const IDLE_ONLINE_SETUP: OnlineBattleSetupState = {
     active: false,
 };
 
-const EMPTY_BATTLE_REQUEST: SimulatorRequest = { phase: "", prompt: "", availableActions: [], active: [], forceSwitch: [], teamPreview: false, rqid: 0, side: { pokemon: [] } };
-
 function hasTowerBattle(override: TowerBattleOverride): boolean {
     return (
         override.title.trim().length > 0 ||
         override.enemyParty.length > 0 ||
         override.playerParty.length > 0
-    );
-}
-
-function hasOnlineBattleSetup(setup: OnlineBattleSetupState): boolean {
-    return (
-        setup.active &&
-        (setup.ownerParty.length > 0 || setup.guestParty.length > 0)
     );
 }
 
@@ -80,17 +69,8 @@ function getReadyTeam(readiness: ParticipantReadiness): BattleCombatant[] {
     return readiness.ready ? readiness.team : [];
 }
 
-function clearRoomReadiness(room: ActiveOnlineRoomSession): ActiveOnlineRoomSession {
-    const unready: ParticipantReadiness = { ready: false };
-    return {
-        ...room,
-        ownerState: unready,
-        guestState: unready,
-    };
-}
-
 function normalizeSelectablePool(
-    rawItems: Awaited<ReturnType<typeof ObjectPokemon>>
+    rawItems: Awaited<ReturnType<typeof loadPokemonPool>>["pokemon"]
 ): SelectablePokemon[] {
     const normalized: SelectablePokemon[] = [];
     for (let i = 0; i < rawItems.length; i += 1) {
@@ -100,29 +80,15 @@ function normalizeSelectablePool(
                 ? String(item.id).trim()
                 : "";
         const resolvedId = rawId.length > 0 ? rawId : String(i + 1);
-        const itemRecord = item as unknown as {
-            species?: string;
-            spriteUrl?: string;
-        };
-        const resolvedSpecies =
-            typeof itemRecord.species === "string" &&
-            itemRecord.species.trim().length > 0
-                ? itemRecord.species.trim()
-                : item.name;
-        const resolvedSpriteUrl =
-            typeof itemRecord.spriteUrl === "string"
-                ? itemRecord.spriteUrl.trim()
-                : "";
-
         normalized.push({
             id: resolvedId,
             name: item.name,
-            species: resolvedSpecies,
+            species: item.name,
             types: item.types,
             moves: item.moves,
-            spriteUrl: resolvedSpriteUrl,
+            spriteUrl: item.sprites.front_default ?? "",
             sprites: item.sprites,
-            getSprites: item.getSprites,
+            getSprites: () => item.getSprites(),
             stats: item.stats,
         });
     }
@@ -131,7 +97,6 @@ function normalizeSelectablePool(
 
 export function GameCanvas() {
     const canvasRef = useRef<HTMLCanvasElement>(null!);
-    const onlineBattleCanvasContainerRef = useRef<HTMLDivElement>(null!);
     const invalidateOnlineRoomReadyRef = useRef<(target: "player" | "enemy") => void>(
         () => {}
     );
@@ -143,20 +108,10 @@ export function GameCanvas() {
     const [battleRuleset, setBattleRuleset] = useState<BattleRuleset>(DEFAULT_RULESET);
 
     const [showOnlineLobby, setShowOnlineLobby] = useState(false);
+    const [unavailable, setUnavailable] = useState(0);
+    const [poolAttempt, setPoolAttempt] = useState(0);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
-    const [isManualSwitchModalOpen, setIsManualSwitchModalOpen] = useState(false);
-
-    const handleNullableError: Dispatch<SetStateAction<string | null>> = (nextValue) => {
-        if (typeof nextValue === "function") {
-            setError((prev) => {
-                const resolved = nextValue(prev.length > 0 ? prev : null);
-                return resolveNullableText(resolved, "");
-            });
-            return;
-        }
-        setError(resolveNullableText(nextValue, ""));
-    };
 
     const teamState = useTeamBuilderState({
         pool,
@@ -177,9 +132,9 @@ export function GameCanvas() {
         onlineBattleSetup,
         setOnlineBattleSetup,
         onlineBattleRequest,
-        setOnlineBattleRequest,
-        updateOnlineRoom,
-        sendRoomState,
+        battle,
+        submitOnlineChoice,
+        returnToRoom,
         ownRoomReady,
         opponentRoomReady,
         connectToRoom,
@@ -189,7 +144,6 @@ export function GameCanvas() {
         invalidateOnlineRoomReady,
         handleRoomSettingsChange,
     } = useOnlineRoomSession({
-        mode,
         setMode,
         battleRuleset,
         setBattleRuleset,
@@ -197,27 +151,13 @@ export function GameCanvas() {
         playerMovesBySlot: teamState.playerMovesBySlot,
         setEnemyTeam: teamState.setEnemyTeam,
         setEnemyMovesBySlot: teamState.setEnemyMovesBySlot,
-        setIsManualSwitchModalOpen,
     });
 
-    invalidateOnlineRoomReadyRef.current = invalidateOnlineRoomReady;
+    useEffect(() => {
+        invalidateOnlineRoomReadyRef.current = invalidateOnlineRoomReady;
+    }, [invalidateOnlineRoomReady]);
 
-    const handleNullableRoomError: Dispatch<SetStateAction<string | null>> = (
-        nextValue
-    ) => {
-        if (typeof nextValue === "function") {
-            setOnlineRoomError((prev) => {
-                const resolved = nextValue(
-                    prev !== null && prev.length > 0 ? prev : null
-                );
-                return resolveNullableText(resolved, "");
-            });
-            return;
-        }
-        setOnlineRoomError(resolveNullableText(nextValue, ""));
-    };
-
-    const { sceneRef, hud, startingBattle, stopBattleEngine } = useBattleEngineLifecycle({
+    const { hud, startingBattle, stopBattleEngine } = useBattleEngineLifecycle({
         canvasRef,
         roomSceneStateRef,
         mode,
@@ -225,22 +165,11 @@ export function GameCanvas() {
         towerBattle,
         setTowerBattle,
         onlineBattleSetup,
-        setOnlineBattleSetup,
-        setOnlineBattleRequest,
+        battle,
+        returnToRoom,
         onlineRoomRef,
-        updateOnlineRoom: updateOnlineRoom as unknown as (
-            updater:
-                | OnlineRoomSession
-                | ((current: OnlineRoomSession) => OnlineRoomSession)
-        ) => OnlineRoomSession,
-        sendRoomState: sendRoomState as unknown as (
-            room: OnlineRoomSession
-        ) => Promise<void>,
-        setOnlineRoomError: handleNullableRoomError as unknown as Dispatch<
-            SetStateAction<string>
-        >,
-        setError: handleNullableError as unknown as Dispatch<SetStateAction<string>>,
-        setIsManualSwitchModalOpen,
+        setOnlineRoomError,
+        setError,
         playerTeam: teamState.playerTeam,
         enemyTeam: teamState.enemyTeam,
         playerMovesBySlot: teamState.playerMovesBySlot,
@@ -259,11 +188,12 @@ export function GameCanvas() {
             try {
                 setLoading(true);
                 setError("");
-                const pokemons = await ObjectPokemon();
+                const { pokemon: pokemons, unavailable } = await loadPokemonPool();
                 if (cancelled) return;
                 if (pokemons.length < 2) {
                     throw new Error("Não foi possível obter Pokémon suficientes.");
                 }
+                setUnavailable(unavailable);
                 setPool(normalizeSelectablePool(pokemons));
             } catch (caught) {
                 if (!cancelled) {
@@ -283,45 +213,16 @@ export function GameCanvas() {
 
         return () => {
             cancelled = true;
-            stopBattleEngine();
         };
-    }, [stopBattleEngine]);
-
-    function handleBackToOnlineRoom() {
-        setError("");
-        setIsManualSwitchModalOpen(false);
-        setOnlineBattleSetup(IDLE_ONLINE_SETUP);
-        setOnlineBattleRequest(EMPTY_BATTLE_REQUEST);
-        stopBattleEngine();
-        setMode("setup");
-    }
+    }, [poolAttempt]);
 
     function handleBackFromBattle() {
         setError("");
-        setIsManualSwitchModalOpen(false);
-        const activeSetup = hasOnlineBattleSetup(onlineBattleSetup);
-        const rawRoom = onlineRoomRef.current as unknown as OnlineRoomSession;
-
-        if (activeSetup && isActiveRoomSession(rawRoom) && rawRoom.role === "owner") {
-            const nextRoom = clearRoomReadiness(rawRoom);
-            updateOnlineRoom(nextRoom as unknown as never);
-            void nextRoom.connection
-                .send("battle-finished")
-                .then(() => sendRoomState(nextRoom as unknown as never))
-                .catch((caught) =>
-                    setOnlineRoomError(
-                        formatCaughtError(
-                            caught as ErrorLike,
-                            "Não foi possível voltar à sala."
-                        )
-                    )
-                );
+        if (onlineBattleSetup.active) {
+            void returnToRoom();
+            return;
         }
 
-        if (activeSetup) {
-            setOnlineBattleSetup(IDLE_ONLINE_SETUP);
-            setOnlineBattleRequest(EMPTY_BATTLE_REQUEST);
-        }
         stopBattleEngine();
 
         if (hasTowerBattle(towerBattle)) {
@@ -338,10 +239,10 @@ export function GameCanvas() {
                 <p>{error}</p>
                 <button
                     type="button"
-                    onClick={handleBackFromBattle}
+                    onClick={pool.length ? handleBackFromBattle : () => setPoolAttempt(value => value + 1)}
                     className="shrink-0 rounded border border-red-300/40 px-3 py-1.5 font-semibold text-red-100 transition hover:bg-red-900/50"
                 >
-                    Voltar
+                    {pool.length ? "Voltar" : "Tentar novamente"}
                 </button>
             </div>
         );
@@ -355,46 +256,27 @@ export function GameCanvas() {
         );
     }
 
-    const session = onlineRoom as unknown as OnlineRoomSession;
+    const session = onlineRoom;
     const isConnectedSession = isActiveRoomSession(session);
 
-    if (mode === "onlineBattle" && onlineBattleSetup.active && hasOnlineBattleSetup(onlineBattleSetup)) {
-        const isGuest = isConnectedSession && session.role === "guest";
-        const resolvedPlayerName = resolveNullableText(
-            isConnectedSession ? session.playerName : "",
-            "Player 1"
-        );
-        const opponentLabel =
-            isConnectedSession && session.opponent.connected
-                ? session.opponent.name
-                : "";
-        const resolvedOpponentName = resolveNullableText(opponentLabel, "Player 2");
+    const roomActions = isConnectedSession && onlineBattleSetup.active
+        ? { onLeave: () => void leaveOnlineRoom(), error: resolveNullableText(onlineRoomError, "") }
+        : undefined;
 
+    if (mode === "onlineBattle" && onlineBattleSetup.active && isConnectedSession && roomActions) {
         return (
             <OnlineBattleView
-                role={isGuest ? "guest" : "host"}
-                battleState={onlineBattleState as never}
-                request={onlineBattleRequest as never}
+                key={onlineBattleSetup.battleId}
+                battleState={onlineBattleState}
+                request={onlineBattleRequest}
                 ownerParty={onlineBattleSetup.ownerParty}
                 guestParty={onlineBattleSetup.guestParty}
-                ownParty={
-                    isGuest
-                        ? onlineBattleSetup.guestParty
-                        : onlineBattleSetup.ownerParty
-                }
                 ruleset={onlineBattleSetup.ruleset}
-                playerName={resolvedPlayerName}
-                opponentName={resolvedOpponentName}
-                canvasContainerRef={onlineBattleCanvasContainerRef}
-                onSubmitChoice={async (choice) => {
-                    const currentRoom = onlineRoomRef.current as unknown as OnlineRoomSession;
-                    if (!isActiveRoomSession(currentRoom) || currentRoom.role !== "guest") {
-                        throw new Error("A conexão com a sala foi encerrada.");
-                    }
-                    await currentRoom.connection.send("opponent-choice", { choice, rqid: onlineBattleRequest.rqid });
-                }}
-                onReturnToRoom={handleBackToOnlineRoom}
-                onLeave={() => void leaveOnlineRoom()}
+                playerName={resolveNullableText(session.playerName, "Convidado")}
+                opponentName={resolveNullableText(session.ownerName, "Anfitrião")}
+                onSubmitChoice={submitOnlineChoice}
+                onReturnToRoom={handleBackFromBattle}
+                room={roomActions}
             />
         );
     }
@@ -403,17 +285,11 @@ export function GameCanvas() {
         return (
             <BattleArenaStage
                 canvasRef={canvasRef}
-                sceneStateRef={roomSceneStateRef}
                 hud={hud}
-                playerTeam={teamState.playerTeam}
-                towerBattle={towerBattle}
-                isOnlineHostBattle={hasOnlineBattleSetup(onlineBattleSetup)}
-                onlineRoomError={resolveNullableText(onlineRoomError, "")}
-                startingBattle={startingBattle}
-                isManualSwitchModalOpen={isManualSwitchModalOpen}
-                setIsManualSwitchModalOpen={setIsManualSwitchModalOpen}
+                towerTitle={towerBattle.title}
+                room={roomActions}
+                loading={startingBattle}
                 onBack={handleBackFromBattle}
-                onLeaveRoom={() => void leaveOnlineRoom()}
             />
         );
     }
@@ -423,7 +299,6 @@ export function GameCanvas() {
         : battleRuleset.format;
     const hasTeams =
         teamState.playerTeam.length > 0 || teamState.enemyTeam.length > 0;
-    const resolvedLevel = battleRuleset.level > 0 ? battleRuleset.level : 50;
     const ownerTeamCount = isConnectedSession
         ? getReadyTeam(session.ownerState).length
         : 0;
@@ -457,6 +332,14 @@ export function GameCanvas() {
 
     return (
         <div className="game-setup mx-auto w-full max-w-7xl space-y-4 text-slate-100">
+            {unavailable > 0 && (
+                <p role="status" className="text-sm text-amber-200">
+                    Pokémon indisponíveis no momento: {unavailable}.{" "}
+                    <button type="button" className="underline" onClick={() => setPoolAttempt(value => value + 1)}>
+                        Tentar carregar novamente
+                    </button>
+                </p>
+            )}
             <div hidden={!showOnlineLobby && !isConnectedSession && !roomBusy}>
             <OnlineRoomPanel
                 roomCode={
@@ -533,7 +416,7 @@ export function GameCanvas() {
                         type="number"
                         min={1}
                         max={100}
-                        value={resolvedLevel}
+                        value={battleRuleset.level}
                         disabled={isConnectedSession}
                         onChange={(e) => {
                             const parsed = Number(e.target.value);

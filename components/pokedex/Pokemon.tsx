@@ -1,6 +1,6 @@
 "use server";
 
-import { ObjectPokemon } from "@/game/pokemon/objectPokemon";
+import { loadFeaturedPokemon } from "@/game/pokemon/objectPokemon";
 import { getTypeTheme } from "@/styles/getTypeTheme";
 import SyncPokemonTheme from "./SyncPokemonTheme";
 import { randomInt } from "crypto";
@@ -91,13 +91,7 @@ function readOfficialArtworkUrl(pokemonObj: unknown): string {
 }
 
 export async function Pokemon() {
-    const pokemons = await ObjectPokemon();
-    if (!Array.isArray(pokemons) || pokemons.length === 0) {
-        return null;
-    }
-
-    const randomIndex = randomInt(pokemons.length);
-    const pokemon = pokemons[randomIndex];
+    const pokemon = await loadFeaturedPokemon(count => randomInt(count));
     if (!isRecord(pokemon)) {
         return null;
     }

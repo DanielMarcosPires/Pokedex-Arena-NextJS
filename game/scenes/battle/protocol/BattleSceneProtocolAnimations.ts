@@ -217,12 +217,7 @@ export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolC
     private restartHitAnimation(
         animation: QueuedMoveAnimation
     ): void {
-        console.log("[RESTART HIT]", {
-            move: animation.move.name,
-            elapsed: animation.elapsed,
-            nextImpactAt: animation.nextImpactAt,
-            boundaries: animation.impactBoundaries,
-        });
+
 
         this.attackTimer[
             animation.actorSide
@@ -356,15 +351,6 @@ export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolC
     ): void {
         if (animation.damageResolved) return;
 
-        console.log("[RESOLVE IMPACT]", {
-            move: animation.move.name,
-            elapsed: animation.elapsed,
-            multiHit: animation.multiHit,
-            boundaries: [
-                ...(animation.impactBoundaries ?? [])
-            ],
-            nextImpactAt: animation.nextImpactAt,
-        });
 
         const boundaries =
             animation.impactBoundaries ?? [];
@@ -411,15 +397,6 @@ export abstract class BattleSceneProtocolAnimations extends BattleSceneProtocolC
         for (const effect of effects) {
             effect();
         }
-    }
-
-    private hasRemainingForceSwitchSlot(): boolean {
-        for (let i = 0; i < this.forceSwitchSlots.length; i += 1) {
-            if (this.forceSwitchSlots[i]) {
-                return true;
-            }
-        }
-        return false;
     }
 
     protected onAnimationQueueSettled(): void { }

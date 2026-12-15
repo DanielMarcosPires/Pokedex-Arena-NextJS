@@ -1,17 +1,9 @@
 import type { BattleRenderState, BattleSide } from "@/game/battle/BattleRenderer";
-import { toFrontSpriteUrl } from "@/game/battle/spriteUtils";
-import type { BattleStageParticipants } from "../BattleStageView";
 
 export type VisualTimers = Pick<
     BattleRenderState,
-    "shake" | "attackTimer" | "activeMoveEffect" | "introTimer" | "victoryElapsed"
+    "shake" | "attackTimer" | "activeMoveEffect" | "introTimer" | "victoryElapsed" | "terrainElapsed"
 >;
-
-export interface SpriteEntry {
-    key: string;
-    src: string;
-    crossOrigin: string;
-}
 
 type ActiveMoveEffectType = NonNullable<BattleRenderState["activeMoveEffect"]>;
 
@@ -75,6 +67,7 @@ export function cloneVisualTimers(state: BattleRenderState): VisualTimers {
         },
         activeMoveEffect: clonedEffect,
         introTimer: readFiniteNumber(state.introTimer, 0),
+        terrainElapsed: readFiniteNumber(state.terrainElapsed, 0),
         victoryElapsed: readFiniteNumber(state.victoryElapsed, 0),
     };
 }
@@ -111,56 +104,4 @@ export function stepVisualTimers(timers: VisualTimers, delta: number): void {
     }
 
     timers.introTimer = Math.max(0, readFiniteNumber(timers.introTimer, 0) - delta);
-}
-
-export function buildSpriteEntries(
-    participants: BattleStageParticipants
-): SpriteEntry[] {
-    const { ownParty, enemyParty } = participants;
-    const entries: SpriteEntry[] = [];
-
-    for (let index = 0; index < ownParty.length; index += 1) {
-        const member = ownParty[index];
-        const src = member.spriteUrl.trim();
-        if (src.length > 0) {
-            entries.push({
-                key: `player_${index}`,
-                src,
-                crossOrigin: "anonymous",
-            });
-        }
-    }
-
-    for (let index = 0; index < enemyParty.length; index += 1) {
-        const member = enemyParty[index];
-        const src = toFrontSpriteUrl(member.spriteUrl).trim();
-        if (src.length > 0) {
-            entries.push({
-                key: `enemy_${index}`,
-                src,
-                crossOrigin: "anonymous",
-            });
-        }
-    }
-
-    if (ownParty.length > 0 && ownParty[0].spriteUrl.trim().length > 0) {
-        entries.push({
-            key: "vignette_player_leader",
-            src: ownParty[0].spriteUrl.trim(),
-            crossOrigin: "anonymous",
-        });
-    }
-
-    if (enemyParty.length > 0) {
-        const enemyLeaderSrc = toFrontSpriteUrl(enemyParty[0].spriteUrl).trim();
-        if (enemyLeaderSrc.length > 0) {
-            entries.push({
-                key: "vignette_enemy_leader",
-                src: enemyLeaderSrc,
-                crossOrigin: "anonymous",
-            });
-        }
-    }
-
-    return entries;
 }

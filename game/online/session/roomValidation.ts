@@ -45,6 +45,7 @@ export type OnlineBattleSetupState =
     | { active: false }
     | {
           active: true;
+          battleId: number;
           ownerParty: BattleCombatant[];
           guestParty: BattleCombatant[];
           ruleset: BattleRuleset;
@@ -170,4 +171,7 @@ export function canStartOnlineBattle(session: OnlineRoomSession): boolean {
         session.ownerState.team.length >= minSize &&
         session.guestState.team.length >= minSize
     );
+}
+export function resetBothReadyStates(room: ActiveOnlineRoomSession): ActiveOnlineRoomSession {
+    return { ...room, ownerState: { ready: false }, guestState: { ready: false } };
 }

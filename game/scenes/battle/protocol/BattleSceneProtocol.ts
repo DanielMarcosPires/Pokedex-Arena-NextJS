@@ -1,3 +1,4 @@
+import { getNickname } from "../../../battle/turn/partyIdentity";
 import type { BattleTerrain } from "@/game/battle/animations/effects/TerrainEffects";
 import { BattleSceneProtocolAnimations } from "./BattleSceneProtocolAnimations";
 import {
@@ -5,10 +6,9 @@ import {
     getPokemonTypesForGeneration,
 } from "../../../battle/pokemonShowdownSimulator";
 import { playHitEffectivenessAudio } from "../../../battle/BattleSoundEffects";
-import type { DeferredBattleRequest, QueuedMoveAnimation } from "../../battle-scene/types";
+import type { QueuedMoveAnimation } from "../../battle-scene/types";
 import { VICTORY_MUSIC } from "../../battle-scene/types";
 
-const EMPTY_DEFERRED_REQUEST: DeferredBattleRequest = {} as DeferredBattleRequest;
 
 function readFiniteNum(value: unknown, fallback: number): number {
     return typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -195,42 +195,7 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
         this.statusMessage = readNonEmptyStr(message, "");
     }
 
-    private hasAliveBenchForPlayer(): boolean {
-        const actives = this.activePlayerIndexes;
-        for (let i = 0; i < this.playerParty.length; i += 1) {
-            let isActive = false;
-            for (let j = 0; j < actives.length; j += 1) {
-                if (actives[j] === i) {
-                    isActive = true;
-                    break;
-                }
-            }
-            if (!isActive && readFiniteNum(this.playerParty[i].currentHp, 0) > 0) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private markForcedSwitchSlotForPlayerFaint(actor: string): void {
-        const safeActor = readNonEmptyStr(actor, "");
-        if (safeActor.indexOf("p1") !== 0) return;
-        if (this.phase === "finished") return;
-        if (!this.hasAliveBenchForPlayer()) return;
-
-        const slot = this.getActorSlot(safeActor);
-        if (slot >= 0 && slot < this.forceSwitchSlots.length) {
-            this.forceSwitchSlots[slot] = true;
-        }
-        if (slot >= 0 && slot < this.pendingChoices.length) {
-            if (readNonEmptyStr(this.pendingChoices[slot], "") !== "pass") {
-                this.pendingChoices[slot] = "";
-            }
-        }
-    }
-
     protected handleSimulatorProtocol(chunk: string): void {
-        console.log("[BATTLE PROTOCOL]", chunk);
         let latestMoveAnim: QueuedMoveAnimation = this.hasTrackedPendingMove
             ? this.trackedPendingMove
             : this.hasTrackedCurrentMove
@@ -247,9 +212,7 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
             if (command.length === 0) continue;
 
             const actor = readPartAt(parts, 2);
-            const colonIdx = actor.indexOf(":");
-            const actorName =
-                colonIdx >= 0 ? actor.slice(colonIdx + 1).trim() : actor.trim();
+            const actorName = getNickname(actor);
 
             if (command === "turn") {
                 this.handleTurnCommand(parts);
@@ -391,7 +354,6 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
         condition: string
     ): void {
         const safeActor = readNonEmptyStr(actor, "");
-        const isPlayer = safeActor.startsWith("p1");
 
         const applySwitch = () => {
             this.setSubstituteState(safeActor, false);
@@ -401,22 +363,6 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                 details,
                 condition
             );
-
-            if (isPlayer) {
-                const slot = this.getActorSlot(safeActor);
-
-                if (slot >= 0 && slot < this.forceSwitchSlots.length) {
-                    this.forceSwitchSlots[slot] = false;
-                }
-
-                if (
-                    !this.forceSwitchSlots.some(Boolean) &&
-                    this.deferredBattleRequest.phase === "switching"
-                ) {
-                    this.deferredBattleRequest = EMPTY_DEFERRED_REQUEST;
-                    this.hasDeferredBattleRequest = false;
-                }
-            }
 
             this.setBattleMessage(
                 `Vai, ${readNonEmptyStr(actorName, "Pokémon")}!`
@@ -539,15 +485,6 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                             : `${safeName} sofreu dano!`
                     );
 
-                    if (
-                        conditionText.includes("0 fnt") ||
-                        conditionText.startsWith("0/")
-                    ) {
-                        this.markForcedSwitchSlotForPlayerFaint(
-                            actor
-                        );
-                    }
-
                     playHitEffectivenessAudio(effectiveness, 0.8);
 
                     this.engine.events.emit("battle:audio", {
@@ -586,7 +523,6 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                             `${safeName} desmaiou!`
                         );
 
-                        this.markForcedSwitchSlotForPlayerFaint(actor);
                     }
                 );
                 break;
@@ -660,7 +596,6 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                     const playerLower = readNonEmptyStr(this.playerLabel, "").toLowerCase();
                     this.winnerSide =
                         rawWinner === playerLower ? "player" : "enemy";
-                    this.deferredBattleRequest = EMPTY_DEFERRED_REQUEST;
                     this.hasDeferredBattleRequest = false;
                     this.victoryElapsed = 0;
                     this.music.playLoop(VICTORY_MUSIC.src, {
@@ -674,7 +609,6 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                 this.deferStateUpdate(targetAnim, hasTargetAnim, () => {
                     this.phase = "finished";
                     this.winnerSide = "none";
-                    this.deferredBattleRequest = EMPTY_DEFERRED_REQUEST;
                     this.hasDeferredBattleRequest = false;
                     this.setBattleMessage("A batalha terminou empatada.");
                 });
@@ -756,15 +690,7 @@ export abstract class BattleSceneProtocol extends BattleSceneProtocolAnimations 
                     }
                 );
 
-                console.log("[MULTI HIT DEBUG]", {
-                    move: targetAnim.move.name,
-                    hits,
-                    hasTargetAnim,
-                    multiHit: targetAnim.multiHit,
-                    boundaries: targetAnim.impactBoundaries,
-                    damageResolved: targetAnim.damageResolved,
-                    effects: targetAnim.afterAnimation.length,
-                });
+
                 break;
             }
 

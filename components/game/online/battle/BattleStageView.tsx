@@ -1,43 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent } from "react";
-import { BattleCenterStage } from "@/components/game/battle-hud/BattleCenterStage";
-import { BattlePerspectiveSlot } from "@/components/game/battle-hud/BattlePerspectiveSlot";
-import { type BattleRenderState, renderBattleScene } from "@/game/battle/BattleRenderer";
-import { renderBattleVignette } from "@/game/battle/BattleIntroVignette";
-import { renderBattleVictoryVignette } from "@/game/battle/BattleVictoryVignette";
+import { BattleArenaStage, type BattleRoomActions } from "../../game-canvas/BattleArenaStage";
+import type { HudState } from "../../battle-hud/types";
+import type { BattleRenderState } from "@/game/battle/BattleRenderer";
+import { buildSpriteEntries, renderBattleFrame, type BattleStageParticipants } from "@/game/battle/rendering/battleFrame";
+import { readChoosingInput } from "@/game/scenes/emitBattleState/battleInput";
 import type { BattleCombatant } from "@/game/battle/BattleStats";
 import { toFrontSpriteUrl } from "@/game/battle/spriteUtils";
 import { Engine } from "@/game/engine/core/Engine";
 import { AssetLoader } from "@/game/engine/graphics/AssetLoader";
-import { INTRO_VIGNETTE_DURATION } from "@/game/scenes/battle-scene/types";
 import {
-    buildSpriteEntries,
     cloneVisualTimers,
     stepVisualTimers,
     type VisualTimers,
-} from "./typescript/battleStageTimers";
-import { dispatchCanvasPointer, toCanvasCoords } from "./typescript/battleStageHitTest";
-
-export interface BattleStageParticipants {
-    ownParty: BattleCombatant[];
-    enemyParty: BattleCombatant[];
-    ownName: string;
-    enemyName: string;
-}
-
-export interface BattleStageControls {
-    locked: boolean;
-    onSelectMove: (index: number) => void;
-    onSelectTarget: (index: number) => void;
-    onRequestSwitch: () => void;
-    onSelectSwitch: (partyIndex: number) => void;
-    onCancelSwitch: () => void;
-}
+} from "./utils/battleStageTimers";
+import { dispatchCanvasPointer, toCanvasCoords, type BattleStageControls } from "@/game/battle/rendering/battleCanvasInput";
 
 export interface BattleStageViewProps {
-    perspective: "owner" | "guest";
+    hud: HudState;
+    room: BattleRoomActions;
+    onBack: () => void;
     renderState: BattleRenderState;
     participants: BattleStageParticipants;
     controls: BattleStageControls;
@@ -84,11 +68,12 @@ export const EMPTY_COMBATANT = {
 } as BattleCombatant;
 
 export function BattleStageView({
-    perspective,
+    hud, room, onBack,
     renderState,
     participants,
     controls,
 }: BattleStageViewProps) {
+    const cursor = useRef(0);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const engineRef = useRef<Engine | null>(null);
     const assetsRef = useRef<AssetLoader | null>(null);
@@ -98,7 +83,25 @@ export function BattleStageView({
     const [assetsReady, setAssetsReady] = useState(false);
     const [renderError, setRenderError] = useState("");
 
-    latestRef.current = { renderState, participants, controls };
+    useLayoutEffect(() => {
+        cursor.current = 0;
+    }, [renderState.phase, renderState.statusMessage]);
+
+    useLayoutEffect(() => {
+        const previous = latestRef.current.renderState;
+        if (renderState !== previous) {
+            const timers = cloneVisualTimers(renderState);
+            // The guest mounts before the first snapshot starts the intro.
+            if (previous.introTimer > 0) {
+                timers.introTimer = Math.min(timersRef.current.introTimer, timers.introTimer);
+            }
+            if (previous.phase === "finished" && renderState.phase === "finished") {
+                timers.victoryElapsed = Math.max(timersRef.current.victoryElapsed, timers.victoryElapsed);
+            }
+            timersRef.current = timers;
+        }
+        latestRef.current = { renderState, participants, controls };
+    }, [renderState, participants, controls]);
 
     const spriteSignature = useMemo(() => {
         const ownUrls = participants.ownParty.map((m) => m.spriteUrl).join("|");
@@ -109,20 +112,11 @@ export function BattleStageView({
     }, [participants.ownParty, participants.enemyParty]);
 
     useEffect(() => {
-        timersRef.current = cloneVisualTimers(renderState);
-    }, [
-        renderState.shake,
-        renderState.attackTimer,
-        renderState.activeMoveEffect,
-        renderState.introTimer,
-        renderState.victoryElapsed,
-    ]);
-
-    useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas) return;
 
         const engine = new Engine(canvas);
+        engine.input.attach(window);
         const assets = new AssetLoader();
         const spriteEntries = buildSpriteEntries(latestRef.current.participants);
         let cancelled = false;
@@ -183,6 +177,7 @@ export function BattleStageView({
             const timers = timersRef.current;
 
             stepVisualTimers(timers, delta);
+            if (currentState.activeTerrain !== "none") timers.terrainElapsed = (timers.terrainElapsed ?? 0) + delta;
             const hasDecisiveWinner =
                 currentState.winnerSide === "player" ||
                 currentState.winnerSide === "enemy";
@@ -192,62 +187,19 @@ export function BattleStageView({
             }
 
             const frameState: BattleRenderState = { ...currentState, ...timers };
-            renderBattleScene(
-                context,
-                engine,
-                assets,
-                frameState,
-                frameState.playerPokeballs,
-                frameState.enemyPokeballs
-            );
-
-            if (frameState.introTimer > 0) {
-                renderBattleVignette(context, assets, {
-                    width: frameState.width,
-                    height: frameState.height,
-                    elapsed: INTRO_VIGNETTE_DURATION - frameState.introTimer,
-                    duration: INTRO_VIGNETTE_DURATION,
-                    playerLeader: currentParticipants.ownParty[0] ?? EMPTY_COMBATANT,
-                    enemyLeader: currentParticipants.enemyParty[0] ?? EMPTY_COMBATANT,
-                    playerLabel: currentParticipants.ownName,
-                    enemyLabel: currentParticipants.enemyName,
-                });
+            if (frameState.introTimer <= 0 && !frameState.controlsLocked &&
+                (frameState.phase === "choosing" || frameState.phase === "targeting")) {
+                const input = readChoosingInput(engine.input, cursor.current, frameState.moves.length);
+                if (input.type === "select") cursor.current = input.index;
+                if (input.type === "confirm") {
+                    const controls = latestRef.current.controls;
+                    if (frameState.phase === "targeting") controls.onSelectTarget(cursor.current);
+                    else controls.onSelectMove(cursor.current);
+                }
             }
-
-            const decisiveWinner: "player" | "enemy" | "" =
-                frameState.winnerSide === "player" || frameState.winnerSide === "enemy"
-                    ? frameState.winnerSide
-                    : "";
-
-            if (
-                frameState.phase === "finished" &&
-                (frameState.winnerSide === "player" ||
-                    frameState.winnerSide === "enemy")
-            ) {
-                const winnerSide = frameState.winnerSide;
-                const playerWon = winnerSide === "player";
-                renderBattleVictoryVignette(context, assets, {
-                    width: frameState.width,
-                    height: frameState.height,
-                    elapsed:
-                        frameState.victoryElapsed > 0
-                            ? frameState.victoryElapsed
-                            : 0,
-                    winnerLabel: playerWon
-                        ? currentParticipants.ownName
-                        : currentParticipants.enemyName,
-                    winnerSide,
-                    featuredPokemon: playerWon
-                        ? frameState.player
-                        : frameState.enemy,
-                    primaryImageKey: playerWon
-                        ? "vignette_player_leader"
-                        : "vignette_enemy_leader",
-                    fallbackImageKey: playerWon
-                        ? `player_${frameState.activePlayerIndex}`
-                        : `enemy_${frameState.activeEnemyIndex}`,
-                });
-            }
+            engine.input.endFrame();
+            frameState.selectedMoveIndex = cursor.current;
+            renderBattleFrame(context, engine, assets, frameState, currentParticipants);
 
             frameId = window.requestAnimationFrame(renderFrame);
         };
@@ -257,6 +209,8 @@ export function BattleStageView({
     }, [assetsReady]);
 
     function handlePointerDown(event: PointerEvent<HTMLCanvasElement>): void {
+        if (!event.isPrimary || event.button !== 0) return;
+        if (event.cancelable) event.preventDefault();
         const { renderState: currentState, controls: currentControls } = latestRef.current;
         if (!assetsReady || currentControls.locked) return;
         if (timersRef.current.introTimer > 0) return;
@@ -287,45 +241,14 @@ export function BattleStageView({
         });
     }
 
-    const activeEnemy =
-        participants.enemyParty[renderState.activeEnemyIndex] ??
-        participants.enemyParty[0] ??
-        EMPTY_COMBATANT;
-    const activeOwn =
-        participants.ownParty[renderState.activePlayerIndex] ??
-        participants.ownParty[0] ??
-        EMPTY_COMBATANT;
-
     return (
-        <div className="space-y-2">
-            <BattleCenterStage
-                className=""
-                canvasRef={canvasRef}
-                loading={!assetsReady && renderError.length === 0}
-                loadingMessage="Carregando sprites da batalha..."
-                onPointerDown={handlePointerDown}
-                perspective={perspective}
-                isSwitching={renderState.phase === "switching"}
-            >
-                <BattlePerspectiveSlot
-                    side="opponent"
-                    spriteUrl={activeEnemy.spriteUrl}
-                    label={activeEnemy.name}
-                    className="" />
-                <BattlePerspectiveSlot
-                    side="player"
-                    spriteUrl={activeOwn.spriteUrl}
-                    label={activeOwn.name}
-                    className="" />
-            </BattleCenterStage>
-            {renderError.length > 0 ? (
-                <p
-                    role="alert"
-                    className="rounded-lg border border-red-500/30 bg-red-950/40 p-3 text-sm text-red-200"
-                >
-                    {renderError}
-                </p>
-            ) : null}
-        </div>
+        <BattleArenaStage
+            canvasRef={canvasRef}
+            hud={hud}
+            room={{ ...room, error: renderError || room.error }}
+            loading={!assetsReady && !renderError}
+            onPointerDown={handlePointerDown}
+            onBack={onBack}
+        />
     );
 }

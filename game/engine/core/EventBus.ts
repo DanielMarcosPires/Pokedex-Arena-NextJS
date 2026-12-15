@@ -3,7 +3,7 @@ export type EventMap = Record<string, unknown>;
 export type EventHandler<Payload = unknown> = (payload: Payload) => void;
 
 export class EventBus<Events extends EventMap = Record<string, unknown>> {
-  private listeners = new Map<keyof Events, Set<EventHandler<any>>>();
+  private listeners = new Map<keyof Events, Set<EventHandler<never>>>();
 
   on<K extends keyof Events>(event: K, handler: EventHandler<Events[K]>): () => void {
     let set = this.listeners.get(event);
@@ -37,11 +37,11 @@ export class EventBus<Events extends EventMap = Record<string, unknown>> {
     ...args: Events[K] extends undefined ? [event: K] : [event: K, payload: Events[K]]
   ): void {
     const [event, payload] = args;
-    const set = this.listeners.get(event);
+    const set = this.listeners.get(event) as Set<EventHandler<Events[K]>> | undefined;
     if (!set) return;
 
     for (const handler of set) {
-      handler(payload);
+      handler(payload as Events[K]);
     }
   }
 

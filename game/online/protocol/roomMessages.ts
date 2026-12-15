@@ -1,7 +1,7 @@
+import { battlePayload, type BattleSession, EMPTY_REQUEST, isBattleRequest, isSequence } from "./battleSession";
 import type { Dispatch, SetStateAction } from "react";
 import type { BattleCombatant } from "@/game/battle/BattleStats";
 import type { BattleRuleset, SimulatorRequest } from "@/game/battle/pokemonShowdownSimulator";
-import type { BattleScene } from "@/game/scenes/BattleScene";
 import type {
     OnlineRoomMessage,
     OnlineRoomPlayer,
@@ -11,10 +11,9 @@ import {
     getMinimumTeamSizeForFormat,
     isActiveRoomSession,
     isBattleParty,
-    isBattleRuleset,
+    isValidBattleSetup,
     isOnlineRoomStateMessage,
     type ActiveOnlineRoomSession,
-    type BattlePayloadEntry,
     type OnlineBattleSetup,
     type OnlineBattleSetupState,
     type OnlineRoomSession,
@@ -22,7 +21,6 @@ import {
     type OpponentPresence,
     type ParticipantReadiness,
 } from "../session/roomValidation";
-import type { SceneState } from "@/components/game/game-canvas/useOnlineRoomSession";
 
 interface CaughtError {
     message: string;
@@ -34,11 +32,6 @@ interface GuestReadyPayload {
     party: BattleCombatant[];
 }
 
-interface OpponentChoicePayload {
-    rqid: number;
-    choice: string;
-}
-
 export interface RoomMessageHandlers {
     getRoom: () => OnlineRoomSession;
     updateRoom: (
@@ -46,11 +39,9 @@ export interface RoomMessageHandlers {
             | OnlineRoomSession
             | ((cur: OnlineRoomSession) => OnlineRoomSession)
     ) => OnlineRoomSession;
-    getSceneState: () => SceneState;
-    setActiveScene: (scene: BattleScene) => void;
-    clearActiveScene: () => void;
-    getPendingGuestChoice: () => string;
-    setPendingGuestChoice: (choice: string) => void;
+    submitOpponentChoice: (choice: string, rqid: number) => boolean;
+    battle: BattleSession;
+    onBattleEnd: (aborted: boolean) => void;
     sendRoomState: (room?: OnlineRoomSession) => Promise<void>;
     onOpponentLeft: () => Promise<void>;
     onError: (msg: string) => void;
@@ -59,30 +50,6 @@ export interface RoomMessageHandlers {
     setOnlineBattleRequest: Dispatch<SetStateAction<SimulatorRequest>>;
     setOnlineBattleState: Dispatch<SetStateAction<HudState>>;
     setMode: Dispatch<SetStateAction<"setup" | "tower" | "battle" | "onlineBattle">>;
-    resetEndFlag: () => void;
-}
-
-const EMPTY_SIMULATOR_REQUEST: SimulatorRequest = {
-    phase: "",
-    prompt: "",
-    availableActions: [],
-    active: [],
-    forceSwitch: [],
-    teamPreview: false,
-    rqid: 0,
-    side: {
-        pokemon: [],
-    },
-};
-
-let bufferedOpponentRequest: SimulatorRequest = EMPTY_SIMULATOR_REQUEST;
-
-function hasBufferedRequest(req: SimulatorRequest): boolean {
-    return (
-        req.phase.trim().length > 0 ||
-        req.prompt.trim().length > 0 ||
-        req.availableActions.length > 0
-    );
 }
 
 function toCaughtError(rawErr: unknown): CaughtError {
@@ -100,10 +67,6 @@ function formatErrorMessage(rawErr: unknown, fallbackMessage: string): string {
     const text = errObj.message.trim();
     if (text.length > 0) return text;
     return fallbackMessage;
-}
-
-export function clearBufferedOpponentRequest(): void {
-    bufferedOpponentRequest = EMPTY_SIMULATOR_REQUEST;
 }
 
 export function applyRoomPresence(
@@ -140,7 +103,6 @@ export function applyRoomPresence(
     h.updateRoom(nextRoom);
 
     if (room.opponent.connected && !nextOpponent.connected) {
-        bufferedOpponentRequest = EMPTY_SIMULATOR_REQUEST;
         void h.onOpponentLeft();
         return;
     }
@@ -243,117 +205,87 @@ export async function dispatchRoomMessage(
         return;
     }
 
-    if (message.type === "battle-start" && room.role === "guest") {
-        if (room.ownerId.length > 0 && senderId !== room.ownerId) return;
-        const data = message.payload as OnlineBattleSetup;
-        if (
-            !data ||
-            !isBattleParty(data.ownerParty) ||
-            !isBattleParty(data.guestParty) ||
-            !isBattleRuleset(data.ruleset)
-        ) {
-            h.onError("A configuração da batalha recebida é inválida.");
-            return;
-        }
-        const minSize = getMinimumTeamSizeForFormat(data.ruleset.format);
-        if (data.ownerParty.length < minSize || data.guestParty.length < minSize) {
-            h.onError("A configuração da batalha recebida é inválida.");
-            return;
-        }
-        h.setOnlineBattleSetup({
-            active: true,
-            ownerParty: data.ownerParty,
-            guestParty: data.guestParty,
-            ruleset: data.ruleset,
-        });
-        if (hasBufferedRequest(bufferedOpponentRequest)) {
-            h.setOnlineBattleRequest(bufferedOpponentRequest);
-            bufferedOpponentRequest = EMPTY_SIMULATOR_REQUEST;
-        } else {
-            h.setOnlineBattleRequest(EMPTY_SIMULATOR_REQUEST);
-        }
-        h.setOnlineBattleState(INITIAL_HUD);
-        h.resetEndFlag();
-        h.setMode("onlineBattle");
-        return;
-    }
-
-    if (message.type === "opponent-request" && room.role === "guest") {
-        const fromOwner = room.ownerId.length === 0 || senderId === room.ownerId;
-        if (!fromOwner || !message.payload) return;
-        if (room.ownerId.length === 0 && senderId.length > 0) {
-            h.updateRoom((cur) =>
-                isActiveRoomSession(cur) ? { ...cur, ownerId: senderId } : cur
-            );
-        }
-        const req = message.payload as SimulatorRequest;
-        bufferedOpponentRequest = req;
-        h.setOnlineBattleRequest(req);
-        return;
-    }
-
-    if (message.type === "opponent-choice" && room.role === "owner") {
-        const data = message.payload as OpponentChoicePayload;
-        const validSender = room.opponent.connected
-            ? senderId === room.opponent.id
-            : senderId.length > 0;
-        if (!validSender || !data || typeof data.choice !== "string" || !Number.isSafeInteger(data.rqid) || data.rqid <= 0) return;
-
-        if (!room.opponent.connected && senderId.length > 0) {
-            h.updateRoom((cur) =>
-                isActiveRoomSession(cur)
-                    ? {
-                          ...cur,
-                          opponent: {
-                              connected: true,
-                              id: senderId,
-                              name: "Convidado",
-                          },
-                      }
-                    : cur
-            );
-        }
-
-        const sceneState = h.getSceneState();
-        if (sceneState.active) {
-            h.setPendingGuestChoice("");
-            sceneState.scene.submitRemoteOpponentChoice(data.choice, data.rqid);
-        }
-        return;
-    }
-
-    if (message.type === "battle-state" && room.role === "guest") {
-        if (room.ownerId.length > 0 && senderId !== room.ownerId) return;
-        if (!message.payload) return;
-        const battlePayload = message.payload as BattlePayloadEntry;
-        h.setOnlineBattleState((cur) => mergeHudState(cur, battlePayload));
-        return;
-    }
-
-    if (message.type === "battle-aborted" && room.role === "guest") {
-        if (room.ownerId.length > 0 && senderId !== room.ownerId) return;
-        bufferedOpponentRequest = EMPTY_SIMULATOR_REQUEST;
-        h.setOnlineBattleSetup({ active: false });
-        h.setOnlineBattleRequest(EMPTY_SIMULATOR_REQUEST);
-        h.setOnlineBattleState(INITIAL_HUD);
-        h.onError("O anfitrião não conseguiu iniciar a batalha.");
-        h.setMode("setup");
-        return;
-    }
-
-    if (message.type === "battle-finished" && room.role === "guest") {
-        if (room.ownerId.length > 0 && senderId !== room.ownerId) return;
-        bufferedOpponentRequest = EMPTY_SIMULATOR_REQUEST;
-        // The authoritative battle-state carries the final result.
-        return;
-    }
-
     if (
         message.type === "player-left" &&
         room.opponent.connected &&
         senderId === room.opponent.id
     ) {
-        bufferedOpponentRequest = EMPTY_SIMULATOR_REQUEST;
         await h.onOpponentLeft();
+        return;
+    }
+
+    const fromOwner = room.role === "guest" && senderId === room.ownerId;
+    const fromGuest = room.role === "owner" && room.opponent.connected && senderId === room.opponent.id;
+    const data = battlePayload(message);
+    if ((!fromOwner && !fromGuest) || !data || !isSequence(data.battleId)) return;
+    const { battleId, rqid } = data;
+    const { battle } = h;
+
+    // The owner waits for this acknowledgement before starting Showdown.
+    // No module-global buffer or pre-start requests are needed.
+    if (message.type === "battle-start" && fromOwner) {
+        if (!battle.matches(battleId)) {
+            const setup = data.setup as OnlineBattleSetup;
+            if (!setup || !isValidBattleSetup(setup)) {
+                h.onError("A configuração da batalha recebida é inválida.");
+                return;
+            }
+            if (!battle.begin(battleId)) return;
+            h.setOnlineBattleSetup({ ...setup, active: true, battleId });
+            h.setOnlineBattleRequest(EMPTY_REQUEST);
+            h.setOnlineBattleState(INITIAL_HUD);
+            h.setMode("onlineBattle");
+        }
+        await battle.confirm(room.connection, "battle-start");
+        return;
+    }
+
+    if (message.type === "battle-finished" || (message.type === "battle-aborted" && fromOwner)) {
+        // Re-acknowledge a repeated close if its first reply was lost.
+        if (battle.matches(battleId) || (!battle.id && battleId === battle.nextId - 1)) {
+            const ack = room.connection.send("battle-ack", { battleId, event: message.type, rqid: 0 });
+            if (battle.matches(battleId)) h.onBattleEnd(message.type === "battle-aborted");
+            await ack;
+        }
+        return;
+    }
+
+    if (!battle.matches(battleId)) return;
+    if (message.type === "battle-ack") {
+        battle.acknowledge(data.event, rqid);
+        return;
+    }
+    if (battle.closing) return;
+
+    if (message.type === "opponent-choice" && fromGuest) {
+        if (!isSequence(rqid) || typeof data.choice !== "string") return;
+        if (h.submitOpponentChoice(data.choice, rqid)) {
+            battle.acknowledge("opponent-request", rqid);
+            await battle.confirm(room.connection, "opponent-choice", rqid);
+        }
+        return;
+    }
+
+    if (!fromOwner) return;
+    if (message.type === "battle-result" && data.state && typeof data.state === "object" &&
+        "phase" in data.state && data.state.phase === "finished" && isSequence(rqid)) {
+        if (battle.acceptResult(rqid)) {
+            h.setOnlineBattleRequest(EMPTY_REQUEST);
+            h.setOnlineBattleState(cur => mergeHudState(cur, data.state));
+        }
+        await battle.confirm(room.connection, "battle-result", rqid);
+        return;
+    }
+    if ((message.type === "battle-state" || message.type === "opponent-request") &&
+        data.state && typeof data.state === "object" && battle.acceptState(data.sequence)) {
+        h.setOnlineBattleState(cur => mergeHudState(cur, data.state));
+    }
+
+    if (message.type === "opponent-request" && isBattleRequest(data.request) &&
+        data.request.rqid === rqid) {
+        if (battle.acceptRequest(rqid)) {
+            h.setOnlineBattleRequest(data.request.wait ? { ...EMPTY_REQUEST, rqid, wait: true } : data.request);
+        }
+        await battle.confirm(room.connection, "opponent-request", rqid);
     }
 }

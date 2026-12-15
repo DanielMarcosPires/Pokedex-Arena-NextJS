@@ -1,12 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { BiDownArrow } from "react-icons/bi";
 import { usePokemonTheme } from "@/context/pokemonThemeContext";
 import { useTypeTheme } from "@/hooks/useTypeTheme";
 import { fetchAbilityDescription } from "./abilityDescriptionLoader";
 
 export default function Abilities() {
+  const { pokemon } = usePokemonTheme();
+  return <AbilityList key={pokemon.name} />;
+}
+
+function AbilityList() {
   const { types, pokemon } = usePokemonTheme();
   const [expandedAbility, setExpandedAbility] = useState<string | null>(null);
   const [descriptions, setDescriptions] = useState<Record<string, string>>({});
@@ -16,12 +21,6 @@ export default function Abilities() {
     primaryType: types[0],
     secondaryType: types[1],
   });
-
-  useEffect(() => {
-    setExpandedAbility(null);
-  }, [pokemon?.name]);
-
-  if (!pokemon) return null;
 
   async function handleToggleAbility(abilityName: string) {
     if (expandedAbility === abilityName) {

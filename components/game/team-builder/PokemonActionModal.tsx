@@ -578,7 +578,14 @@ function MoveCatalogSection({
     );
 }
 
-export function PokemonActionModal({
+export function PokemonActionModal(props: PokemonActionModalProps) {
+    const { pokemon, hasPokemon } = normalizePokemon(props.pokemon);
+    if (!hasPokemon) return null;
+    const key = [props.targetSide, props.slotIndex, pokemon.id, props.generation].join("-");
+    return <PokemonMoveEditor key={key} {...props} />;
+}
+
+function PokemonMoveEditor({
     pokemon,
     targetSide,
     isTeamFull,
@@ -595,41 +602,19 @@ export function PokemonActionModal({
     const [groupBy, setGroupBy] = useState<GroupByMode>("elementType");
     const [pendingMove, setPendingMove] = useState<PokemonMoveOption>(EMPTY_MOVE_SLOT);
     const [movesError, setMovesError] = useState("");
-    const [movesLoading, setMovesLoading] = useState(false);
+    const [movesLoading, setMovesLoading] = useState(true);
 
     const safeInitialMoveIds = useMemo(
         () => normalizeMoveIds(initialMoveIds),
         [initialMoveIds]
     );
 
-    const { pokemon: safePokemon, hasPokemon } = useMemo(
-        () => normalizePokemon(pokemon),
-        [pokemon]
-    );
-
-    const summary = useMemo(
-        () => (hasPokemon ? extractSummary(safePokemon) : { types: [], stats: [] }),
-        [safePokemon, hasPokemon]
-    );
+    const safePokemon = pokemon;
+    const summary = useMemo(() => extractSummary(safePokemon), [safePokemon]);
 
     useEffect(() => {
-        if (!hasPokemon) {
-            setMovesList([]);
-            setSlotIds(buildEmptySlots());
-            setSearch("");
-            setPendingMove(EMPTY_MOVE_SLOT);
-            setMovesError("");
-            setMovesLoading(false);
-            return;
-        }
-
         let cancelled = false;
         const base = extractAvailableMoves(safePokemon);
-        setSearch("");
-        setPendingMove(EMPTY_MOVE_SLOT);
-        setMovesList([]);
-        setMovesError("");
-        setMovesLoading(true);
 
         void (async () => {
             try {
@@ -678,7 +663,7 @@ export function PokemonActionModal({
         return () => {
             cancelled = true;
         };
-    }, [safePokemon, hasPokemon, safeInitialMoveIds, generation]);
+    }, [safePokemon, safeInitialMoveIds, generation]);
 
     const movesById = useMemo(() => {
         const map = new Map<string, PokemonMoveOption>();
@@ -809,7 +794,6 @@ export function PokemonActionModal({
         [pendingMove]
     );
 
-    if (!hasPokemon) return <></>;
 
     const spriteUrl = getPokemonSprite(safePokemon);
     const isEditingSlot = slotIndex >= 0;

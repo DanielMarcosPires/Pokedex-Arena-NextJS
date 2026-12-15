@@ -16,7 +16,6 @@ export type EngineEvents = {
     "test:confirm": TestConfirmEvent;
     "battle:state": BattleStateEventPayload;
     "battle:remote-request": SimulatorRequest;
-    "battle:manual-switch-request": Record<string, boolean>;
     [eventName: string]:
         | BattleStateEventPayload
         | SimulatorRequest

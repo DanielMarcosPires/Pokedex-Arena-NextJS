@@ -24,12 +24,6 @@ export interface QueuedMoveAnimation {
     effectStartedForImpact?: number;
 }
 
-export interface DeferredBattleRequest {
-    phase: "choosing" | "switching";
-    message: string;
-    slot: 0 | 1;
-}
-
 export const MAX_PARTY_SLOTS = 6;
 export const INTRO_VIGNETTE_DURATION = 2;
 

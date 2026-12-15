@@ -1,3 +1,4 @@
+import type { PokeApiPokemonResponse } from "@/game/pokemon/Pokemon";
 import axios from "axios";
 
 const pokeAPI = "https://pokeapi.co/api/v2";
@@ -10,13 +11,14 @@ export const api = axios.create({
 });
 
 export async function getPokemonList(limit = 151, offset = 0) {
-    return api.get("/pokemon", {
+    return api.get<{ results: { name: string; url: string }[] }>("/pokemon", {
+        timeout: 12000,
         params: { limit, offset },
     });
 }
 
 export async function getPokemonInfo(name = "Mightyena") {
-    const { data } = await api.get(`/pokemon/${name}`);
+    const { data } = await api.get<PokeApiPokemonResponse>(`/pokemon/${name}`, { timeout: 12000 });
     return data;
 }
 

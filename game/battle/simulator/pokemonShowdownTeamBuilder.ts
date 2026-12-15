@@ -1,8 +1,8 @@
+import { simulatorNickname } from "../turn/partyIdentity";
 import { Dex, type PokemonSet } from "@pkmn/sim";
 import type { BattleCombatant } from "../BattleStats";
 import type { BattleRuleset } from "./pokemonShowdownSimulator";
 import {
-    filterLearnableMovesForGeneration,
     isSpeciesAvailableForGeneration,
     toMoveId,
 } from "./pokemonShowdownDex";
@@ -58,7 +58,8 @@ export function normalizeBattleLevel(level?: number): number {
 export async function toPokemonSet(
     combatant: BattleCombatant,
     generation: number,
-    defaultLevel: number
+    defaultLevel: number,
+    partyIndex: number
 ): Promise<PokemonSet> {
     const dex = Dex.forGen(generation);
     const species = combatant.species ?? combatant.name;
@@ -84,9 +85,8 @@ export async function toPokemonSet(
     const itemId = toDexId(combatant.item);
     const abilityData = abilityId ? dex.abilities.get(abilityId) : undefined;
     const itemData = itemId ? dex.items.get(itemId) : undefined;
-    console.log(moves)
     return {
-        name: combatant.name,
+        name: simulatorNickname(combatant.name, partyIndex),
         species,
         ability:
             generation >= 3 && abilityData?.exists && abilityData.gen <= generation

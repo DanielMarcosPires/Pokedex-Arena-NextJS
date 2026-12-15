@@ -69,7 +69,6 @@ export interface BattleRenderState {
     activePlayerSecondIndex: number;
     activeEnemySecondIndex: number;
     isDoubles: boolean;
-    isGuestControl: boolean;
     targetOptions: BattleTargetOption[];
     switchOptions: BattleSwitchOption[];
     canCancelSwitch: boolean;

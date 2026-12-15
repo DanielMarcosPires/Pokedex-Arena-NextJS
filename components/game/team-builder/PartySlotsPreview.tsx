@@ -169,10 +169,7 @@ export function PartySlotsPreview({
         onUpdateMovesAt(idx, moves);
     }
 
-    function handleConfirmAdd(
-        _pokemon: SelectablePokemon,
-        _selectedMoves: PokemonMoveOption[]
-    ) {
+    function handleConfirmAdd() {
         setSelectedSlotIndex(-1);
     }
 
@@ -180,7 +177,7 @@ export function PartySlotsPreview({
     const resolvedMaxSlots = maxSlots > 0 ? maxSlots : 6;
     const slotNodes: React.ReactNode[] = [];
 
-    for (let idx = 0; idx < resolvedMaxSlots; idx += 1) {
+    for (const idx of Array.from({ length: resolvedMaxSlots }).keys()) {
         const poke =
             idx < selectedTeam.length ? selectedTeam[idx] : EMPTY_POKEMON;
 

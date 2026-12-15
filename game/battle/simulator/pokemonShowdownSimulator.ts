@@ -27,10 +27,11 @@ export interface BattleRuleset {
 
 export interface SimulatorRequest {
     wait?: boolean;
-    phase: string;
-    prompt: string;
-    availableActions: any;
+    phase?: string;
+    prompt?: string;
+    availableActions?: unknown[];
     active: Array<{
+        trapped?: boolean;
         moves: Array<{
             move: string;
             id: string;
@@ -91,6 +92,7 @@ function readProtocolError(chunk: string): Error | undefined {
 export class PokemonShowdownSimulator {
     private battleStream?: InstanceType<typeof BattleStreams.BattleStream>;
     private playerStreams?: ReturnType<typeof BattleStreams.getPlayerStreams>;
+    private session = 0;
     private callbacks?: PokemonShowdownSimulatorCallbacks;
 
     async start(
@@ -102,6 +104,7 @@ export class PokemonShowdownSimulator {
         options: { opponentControl?: "ai" | "remote" }
     ): Promise<void> {
         this.stop();
+        const session = this.session;
 
         const formatId = resolveBattleFormatId(ruleset);
         validatePartyCounts(ruleset, playerParty, enemyParty);
@@ -109,17 +112,18 @@ export class PokemonShowdownSimulator {
         const level = normalizeBattleLevel(ruleset.level);
         const [playerTeam, enemyTeam] = await Promise.all([
             Promise.all(
-                playerParty.map((member) =>
-                    toPokemonSet(member, ruleset.generation, level)
+                playerParty.map((member, index) =>
+                    toPokemonSet(member, ruleset.generation, level, index)
                 )
             ),
             Promise.all(
-                enemyParty.map((member) =>
-                    toPokemonSet(member, ruleset.generation, level)
+                enemyParty.map((member, index) =>
+                    toPokemonSet(member, ruleset.generation, level, index)
                 )
             ),
         ]);
 
+        if (session !== this.session) return;
         this.callbacks = callbacks;
         const stream = new BattleStreams.BattleStream({ keepAlive: true });
         const streams = BattleStreams.getPlayerStreams(stream);
@@ -133,6 +137,7 @@ export class PokemonShowdownSimulator {
         try {
             await streams.omniscient.write(startCommand);
         } catch (error) {
+            if (session !== this.session) return;
             this.stop();
             throw error;
         }
@@ -153,6 +158,7 @@ export class PokemonShowdownSimulator {
     }
 
     stop(): void {
+        this.session++;
         const stream = this.battleStream;
         this.callbacks = undefined;
         this.playerStreams = undefined;
@@ -174,9 +180,10 @@ export class PokemonShowdownSimulator {
             return;
         }
 
+        const session = this.session;
         const enemyAI = new RandomPlayerAI(streams.p2);
         void enemyAI.start().catch((error: unknown) => {
-            if (!this.callbacks) return;
+            if (session !== this.session || !this.callbacks) return;
             this.callbacks.onError(
                 error instanceof Error ? error : new Error(String(error))
             );
@@ -187,10 +194,11 @@ export class PokemonShowdownSimulator {
         stream: AsyncIterable<string>,
         side: "player" | "opponent"
     ): Promise<void> {
+        const session = this.session;
         try {
             for await (const chunk of stream) {
                 const callbacks = this.callbacks;
-                if (!callbacks) return;
+                if (session !== this.session || !callbacks) return;
 
                 if (side === "player") callbacks.onProtocol(chunk);
                 const request = readRequest(chunk);
@@ -205,6 +213,7 @@ export class PokemonShowdownSimulator {
                 }
             }
         } catch (error) {
+            if (session !== this.session) return;
             this.callbacks?.onError(
                 error instanceof Error ? error : new Error(String(error))
             );

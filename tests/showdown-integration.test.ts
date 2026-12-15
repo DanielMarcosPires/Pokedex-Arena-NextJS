@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createInitialChoices, getRequestKind, isLockedMoveRequest } from "../game/battle/turn/requestChoices.ts";
 import { BattleStreams } from "@pkmn/sim";
 
 function team(species: string[]) {
@@ -37,8 +38,8 @@ async function setup(ownerTeam = team(["Mewtwo", "Lugia", "Mew"]), guestTeam = t
         await Promise.all([until(p1, c => c.includes('"teamPreview":true')), until(p2, c => c.includes('"teamPreview":true'))]);
         await streams.p1.write("team " + ownerTeam.map((_, i) => i + 1).join(""));
         await streams.p2.write("team " + guestTeam.map((_, i) => i + 1).join(""));
-        await Promise.all([request(p1), request(p2)]);
-        return { stream, streams, p1, p2, until };
+        const [initial] = await Promise.all([request(p1), request(p2)]);
+        return { stream, streams, p1, p2, until, initial, request };
     } catch (error) {
         stream.destroy();
         throw error;
@@ -98,8 +99,20 @@ for (const scenario of [
             const line = chunk.split("\n").find(l => l.startsWith("|request|"));
             assert.ok(line);
             assert.deepEqual(JSON.parse(line.slice(9)).forceSwitch, scenario.flags);
+            const replacement = JSON.parse(line.slice(9));
+            assert.equal(getRequestKind(replacement), "switch");
+            assert.deepEqual(createInitialChoices(replacement),
+                scenario.choice.split(", ").map(choice => choice === "pass" ? "pass" : ""));
             await streams.p1.write(scenario.choice);
             assert.match(await until(p1, c => c.includes("|turn|2")), /\|turn\|2/);
+            if (scenario.simultaneous && scenario.reserves === 1) {
+                const next = readMoveRequest(await until(p1, c => c.includes('"active":[')));
+                assert.equal(getRequestKind(next), "move");
+                assert.deepEqual(createInitialChoices(next), ["", "pass"]);
+                await streams.p1.write("move 1, pass");
+                await streams.p2.write("move 1, move 1");
+                await until(p1, c => c.includes("|turn|3"));
+            }
         } finally { stream.destroy(); }
     });
 }
@@ -112,5 +125,44 @@ test("victory occurs when the entire owner team faints", { timeout: 5000 }, asyn
         await streams.p1.write("move 1, move 1");
         await streams.p2.write("move 1, move 1");
         assert.match(await until(p1, c => c.includes("|win|")), /\|win\|Guest/);
+    } finally { stream.destroy(); }
+});
+
+function readMoveRequest(chunk: string) {
+    const line = chunk.split("\n").find(l => l.startsWith("|request|"));
+    assert.ok(line);
+    return JSON.parse(line.slice(9));
+}
+
+test("Fly chooses a target only on takeoff in doubles", { timeout: 5000 }, async () => {
+    const owner = team(["Lugia", "Mew"]);
+    owner[0].moves = ["fly"];
+    const { stream, streams, p1, initial, request, until } = await setup(owner);
+    try {
+        const first = readMoveRequest(initial).active[0].moves;
+        assert.equal(first[0].target, "any");
+        assert.equal(isLockedMoveRequest(first), false);
+        await streams.p1.write("move 1 2, move 1");
+        await streams.p2.write("move 1, move 1");
+        const second = readMoveRequest(await request(p1)).active[0].moves;
+        assert.equal(second[0].id, "fly");
+        assert.equal(isLockedMoveRequest(second), true);
+        await streams.p1.write("move 1, move 1");
+        await streams.p2.write("move 2 2, move 2 2");
+        assert.match(await until(p1, c => c.includes("|turn|3")), /\|move\|p1a: Lugia\|Fly\|p2b: Articuno/);
+    } finally { stream.destroy(); }
+});
+
+test("the last active survivor can attack with a fainted partner and no bench", { timeout: 5000 }, async () => {
+    const { stream, streams, p1, request, until } = await setup(explosionTeam(0, false), team(["Gengar", "Dusclops"]));
+    try {
+        await streams.p1.write("move 1, move 1");
+        await streams.p2.write("move 1, move 1");
+        const next = readMoveRequest(await request(p1));
+        assert.equal(getRequestKind(next), "move");
+        assert.deepEqual(createInitialChoices(next), ["pass", ""]);
+        await streams.p1.write("pass, move 1");
+        await streams.p2.write("move 1, move 1");
+        await until(p1, c => c.includes("|turn|3"));
     } finally { stream.destroy(); }
 });

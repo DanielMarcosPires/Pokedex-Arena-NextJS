@@ -1,3 +1,7 @@
+import { getNickname, originalPartyIndex } from "../../../../../game/battle/turn/partyIdentity.ts";
+import { resolveTargets, type ActiveSlot } from "../../../../../game/battle/turn/targetSlots.ts";
+import { isRequestMemberAvailable } from "../../../../../game/battle/turn/requestChoices.ts";
+export { getNickname, isRequestMemberAvailable };
 import type { BattleCombatant, PartySlotSummary } from "@/game/battle/BattleStats";
 import type { SimulatorRequest } from "@/game/battle/pokemonShowdownSimulator";
 
@@ -13,17 +17,8 @@ type RequestedSidePokemon = NonNullable<
     NonNullable<SimulatorRequest["side"]>["pokemon"]
 >;
 
-const FOE_TARGET_MOVES = new Set(["normal", "any", "adjacentFoe"]);
-const ALLY_TARGET_MOVES = new Set(["normal", "any", "adjacentAlly", "adjacentAllyOrSelf"]);
-
 export function normalizeMoveKey(value: string): string {
     return value.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-export function getNickname(ident: string): string {
-    const separator = ident.indexOf(":");
-    if (separator < 0) return ident.trim();
-    return ident.slice(separator + 1).trim();
 }
 
 export function getRequestedMemberIndex(
@@ -32,6 +27,8 @@ export function getRequestedMemberIndex(
     unusedIndexes: Set<number>,
     activeIndexes: number[]
 ): number | undefined {
+    const original = originalPartyIndex(requested.ident, party.length);
+    if (original !== undefined) return unusedIndexes.has(original) ? original : undefined;
     const nickname = getNickname(requested.ident).toLowerCase();
     const species = requested.details.split(",")[0].trim().toLowerCase();
 
@@ -51,13 +48,6 @@ export function getRequestedMemberIndex(
     return benchMatch ?? matches[0];
 }
 
-export function isRequestMemberAvailable(condition: string): boolean {
-    if (condition.includes("fnt")) return false;
-    const hpValue = Number.parseFloat(condition.split("/")[0]);
-    if (!Number.isFinite(hpValue)) return false;
-    return hpValue > 0;
-}
-
 export function getTargets(
     moveTarget: string,
     actorSlot: number,
@@ -66,46 +56,22 @@ export function getTargets(
     opponents: PartySlotSummary[],
     opponentActiveIndexes: number[]
 ): ChoiceTarget[] {
-    const targets: ChoiceTarget[] = [];
+    const foes: ActiveSlot[] = [];
+    const activeIndexes = opponentActiveIndexes.length > 0 ? opponentActiveIndexes :
+        opponents.filter(member => member.isActive).map(member => member.index);
+    activeIndexes.forEach((partyIndex, slot) => {
+        const member = opponents.find(entry => entry.index === partyIndex);
+        if (member && !member.fainted) foes.push({ slot, partyIndex, name: member.name });
+    });
 
-    if (FOE_TARGET_MOVES.has(moveTarget)) {
-        const activeIndexes =
-            opponentActiveIndexes.length > 0
-                ? opponentActiveIndexes
-                : opponents.filter((member) => member.isActive).map((member) => member.index);
-
-        activeIndexes.forEach((partyIndex, position) => {
-            const member = opponents.find((entry) => entry.index === partyIndex);
-            if (!member || member.fainted) return;
-            targets.push({
-                name: member.name,
-                choice: position + 1,
-                label: member.name,
-                side: "enemy",
-                partyIndex,
-            });
-        });
-    }
-
-    if (ALLY_TARGET_MOVES.has(moveTarget)) {
-        const activeAllies = (ownSide ?? [])
-            .map((member, requestIndex) => ({ member, requestIndex }))
-            .filter(({ member }) => member.active);
-
-        activeAllies.forEach(({ member, requestIndex }, slot) => {
-            const isActor = slot === actorSlot;
-            if (!isRequestMemberAvailable(member.condition)) return;
-            if (isActor && moveTarget !== "adjacentAllyOrSelf") return;
-            const nickname = getNickname(member.ident);
-            targets.push({
-                name: nickname,
-                choice: -(slot + 1),
-                label: isActor ? `${nickname} (você)` : nickname,
-                side: "player",
-                partyIndex: ownPartyIndexes.get(requestIndex) ?? slot,
-            });
-        });
-    }
-
-    return targets;
+    const allies: ActiveSlot[] = [];
+    let slot = 0;
+    ownSide?.forEach((member, index) => {
+        if (!member.active) return;
+        if (isRequestMemberAvailable(member.condition)) {
+            allies.push({ slot, partyIndex: ownPartyIndexes.get(index) ?? slot, name: getNickname(member.ident) });
+        }
+        slot++;
+    });
+    return resolveTargets(moveTarget, actorSlot, allies, foes);
 }

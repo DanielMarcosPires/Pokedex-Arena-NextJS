@@ -1,3 +1,4 @@
+import { originalPartyIndex } from "../../../battle/turn/partyIdentity";
 import type { Engine } from "@/game/engine/core/Engine";
 import { AssetLoader } from "@/game/engine/graphics/AssetLoader";
 import {
@@ -22,7 +23,6 @@ import type {
 import {
     INTRO_VIGNETTE_DURATION,
     type BattlePhase,
-    type DeferredBattleRequest,
     type QueuedMoveAnimation,
 } from "./types";
 import { BattleTerrain } from "@/game/battle/animations/effects/TerrainEffects";
@@ -243,8 +243,6 @@ export abstract class BattleSceneCore {
     protected activeEnemySecondIndex = -1;
     protected currentRequestSlot = 0;
     protected pendingChoices: string[] = [];
-    protected forceSwitchSlots: boolean[] = [];
-    protected switchOnlyRequest = false;
     protected targetOptions: BattleTargetOption[] = [];
     protected targetingMoveSlot = -1;
     protected shake: Record<BattleSide, [number, number]> = {
@@ -261,7 +259,6 @@ export abstract class BattleSceneCore {
     protected moveAnimationQueue: QueuedMoveAnimation[] = [];
     protected currentProtocolMove: QueuedMoveAnimation = {} as QueuedMoveAnimation;
     protected hasCurrentProtocolMove = false;
-    protected deferredBattleRequest: DeferredBattleRequest = {} as DeferredBattleRequest;
     protected hasDeferredBattleRequest = false;
     protected deferredRequestSync: () => void = () => { };
     protected hasDeferredRequestSync = false;
@@ -420,12 +417,8 @@ export abstract class BattleSceneCore {
         if (turn <= this.currentTurn) return;
 
         this.currentTurn = turn;
-        
-        console.log("[Battle Turn]", {
-            turn: this.currentTurn,
-            terrain: this.activeTerrain,
-            remaining: this.terrainRemainingTurns,
-        });
+
+
     }
 
     protected get choosingPokemon(): BattleCombatant {
@@ -484,6 +477,8 @@ export abstract class BattleSceneCore {
     protected resolvePartyIndexFromRequestEntry(entry: unknown): number {
         if (!isRecord(entry)) return -1;
         const ident = readNonEmptyString(entry.ident, "");
+        const original = originalPartyIndex(ident, this.playerParty.length);
+        if (original !== undefined) return original;
         const name = ident.slice(ident.indexOf(":") + 1).trim().toLowerCase();
         if (!name) return -1;
         const matches = this.playerParty.map((member, index) =>
@@ -592,8 +587,6 @@ export abstract class BattleSceneCore {
         this.simulatorRequest = {} as SimulatorRequest;
         this.hasSimulatorRequest = false;
         this.pendingChoices = [];
-        this.forceSwitchSlots = [];
-        this.switchOnlyRequest = false;
         this.currentRequestSlot = 0;
         this.targetOptions = [];
         this.targetingMoveSlot = -1;
@@ -613,7 +606,6 @@ export abstract class BattleSceneCore {
         this.moveAnimationQueue = [];
         this.currentProtocolMove = {} as QueuedMoveAnimation;
         this.hasCurrentProtocolMove = false;
-        this.deferredBattleRequest = {} as DeferredBattleRequest;
         this.hasDeferredBattleRequest = false;
         this.deferredRequestSync = () => { };
         this.hasDeferredRequestSync = false;

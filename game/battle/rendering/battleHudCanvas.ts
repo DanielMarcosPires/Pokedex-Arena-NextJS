@@ -387,7 +387,7 @@ export function drawCanvasSwitchModal(
         panelH,
         8,
         "#0f172a",
-        state.isGuestControl ? "#22d3ee" : "#38bdf8",
+        "#38bdf8",
         2
     );
 
@@ -427,11 +427,7 @@ export function drawCanvasSwitchModal(
             rectH,
             6,
             unavailable ? "#1e293b" : "#172554",
-            unavailable
-                ? "#475569"
-                : state.isGuestControl
-                    ? "#22d3ee"
-                    : "#60a5fa",
+            unavailable ? "#475569" : "#60a5fa",
             1.5
         );
 
@@ -527,52 +523,18 @@ export function drawCanvasControls(
 ): void {
     const layoutArena = getArenaLayout(width, height);
     const arenaHeight = readFiniteNumber(layoutArena.arenaHeight, 0);
-    const hudHeight = readFiniteNumber(layoutArena.hudHeight, 0);
     const moves = Array.isArray(state.moves) ? state.moves : [];
     const rawSelectedIndex = readFiniteNumber(state.selectedMoveIndex, 0);
     const selectedMoveIndex = rawSelectedIndex >= 0 ? rawSelectedIndex : 0;
     const phase = state.phase;
-    const isGuest = Boolean(state.isGuestControl);
     const layout = getBattleCanvasControlLayout(width, height, moves.length, phase);
 
-    if (isGuest) {
-        drawRoundedPanel(
-            ctx,
-            0,
-            arenaHeight,
-            width,
-            hudHeight,
-            0,
-            "#082f49",
-            "#22d3ee",
-            2
-        );
-        drawRoundedPanel(
-            ctx,
-            width - 104,
-            arenaHeight + 8,
-            88,
-            20,
-            4,
-            "#0e7490",
-            "#67e8f9",
-            1
-        );
-        ctx.save();
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillStyle = "#ecfeff";
-        ctx.font = "bold 10px sans-serif";
-        ctx.fillText("JOGADOR 2", width - 60, arenaHeight + 18);
-        ctx.restore();
-    }
-
     const statusMessage = readNonEmptyString(state.statusMessage, "");
-    const maxStatusWidth = Math.max(0, width - (isGuest ? 128 : 32));
+    const maxStatusWidth = Math.max(0, width - 32);
     ctx.save();
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = isGuest ? "#cffafe" : "#f8fafc";
+    ctx.fillStyle = "#f8fafc";
     ctx.font = "bold 16px sans-serif";
     ctx.fillText(
         truncateCanvasText(ctx, statusMessage, maxStatusWidth),
@@ -581,22 +543,8 @@ export function drawCanvasControls(
     );
     ctx.restore();
 
-    if (Boolean(state.controlsLocked)) {
-        ctx.save();
-        ctx.fillStyle = "rgba(2, 6, 23, 0.65)";
-        ctx.fillRect(0, arenaHeight + 28, width, Math.max(0, hudHeight - 28));
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillStyle = "#cbd5e1";
-        ctx.font = "bold 15px sans-serif";
-        ctx.fillText(
-            "A aguardar a ação do outro jogador...",
-            width / 2,
-            arenaHeight + 68
-        );
-        ctx.restore();
-        return;
-    }
+    // A locked field still shows the current protocol message above.
+    if (state.controlsLocked) return;
 
     const moveRects = Array.isArray(layout.moveRects) ? layout.moveRects : [];
     const targetOptions = Array.isArray(state.targetOptions)
@@ -627,7 +575,7 @@ export function drawCanvasControls(
                 rectFill = "#713f12";
             }
 
-            let rectStroke = isGuest ? "#22d3ee" : "#64748b";
+            let rectStroke = "#64748b";
             if (selected) {
                 rectStroke = "#fbbf24";
             }
@@ -718,11 +666,6 @@ export function drawCanvasControls(
                 ctx.globalAlpha = 0.4;
             }
 
-            let borderColor = theme.border;
-            if (isGuest && selected) {
-                borderColor = "#67e8f9";
-            }
-
             drawRoundedPanel(
                 ctx,
                 rectX,
@@ -731,8 +674,8 @@ export function drawCanvasControls(
                 rectH,
                 6,
                 selected ? theme.selectedBackground : theme.background,
-                borderColor,
-                selected ? 2 : isGuest ? 1.5 : 1
+                theme.border,
+                selected ? 2 : 1
             );
 
             const cardPadX = 12;
@@ -885,8 +828,8 @@ export function drawCanvasControls(
         const switchW = readFiniteNumber(switchRect.width, 0);
         const switchH = readFiniteNumber(switchRect.height, 0);
         if (switchW > 0 && switchH > 0) {
-            let switchFill = isGuest ? "#155e75" : "#0c4a6e";
-            let switchStroke = isGuest ? "#22d3ee" : "#38bdf8";
+            let switchFill = "#0c4a6e";
+            let switchStroke = "#38bdf8";
             if (phase === "switching") {
                 switchFill = "#78350f";
                 switchStroke = "#fbbf24";
@@ -920,7 +863,7 @@ export function drawCanvasControls(
                     switchY + switchH / 2 + 9
                 );
             } else {
-                ctx.fillStyle = isGuest ? "#ecfeff" : "#e0f2fe";
+                ctx.fillStyle = "#e0f2fe";
                 ctx.font = "bold 15px sans-serif";
                 ctx.fillText("TROCAR", switchX + switchW / 2, switchY + switchH / 2);
             }

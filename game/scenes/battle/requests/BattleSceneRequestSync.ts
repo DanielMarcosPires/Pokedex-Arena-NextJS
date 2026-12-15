@@ -2,7 +2,7 @@ import { BattleSceneTargetSelection } from "../../battle-scene/BattleSceneTarget
 import {
     type SimulatorRequest,
 } from "../../../battle/pokemonShowdownSimulator";
-import { createInitialChoices } from "../../../battle/turn/requestChoices";
+import { createInitialChoices, getRequestKind } from "../../../battle/turn/requestChoices";
 
 export interface RequestedPokemonEntry {
     ident: string;
@@ -70,11 +70,7 @@ export abstract class BattleSceneRequestSync extends BattleSceneTargetSelection 
 
     protected prepareSlotsAndTurnPhase(request: SimulatorRequest): void {
         this.pendingChoices = createInitialChoices(request);
-        const forced = Boolean(request.forceSwitch?.some(Boolean));
-        this.switchOnlyRequest = forced;
-        this.forceSwitchSlots = this.pendingChoices.map((choice, slot) =>
-            forced && Boolean(request.forceSwitch?.[slot]) && choice === ""
-        );
+        const forced = getRequestKind(request) === "switch";
         if (forced) this.turnPhases.beginFinal();
         else if (request.active?.length) this.turnPhases.startTurn();
     }

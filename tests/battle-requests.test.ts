@@ -81,3 +81,9 @@ test("request lifecycle prioritizes wait, preview and forced switches", () => {
     assert.equal(getRequestKind(request({ active: [active] })), "move");
     assert.equal(getRequestKind(request()), "wait");
 });
+
+test("a double switch blocks only the selected reserve after party reordering", () => {
+    const partyByRequest = new Map([[0, 2], [1, 1], [2, 3], [3, 0]]);
+    assert.deepEqual(getUsedSwitchIndexes(["switch 3", ""], partyByRequest), [3]);
+    assert.deepEqual(getUsedSwitchIndexes(["switch 3", "switch 4"], partyByRequest), [3, 0]);
+});

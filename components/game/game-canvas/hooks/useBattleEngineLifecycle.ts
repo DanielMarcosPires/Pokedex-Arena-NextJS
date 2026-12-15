@@ -1,3 +1,4 @@
+import type { BattleSession } from "@/game/online/protocol/battleSession";
 import type { SimulatorRequest as RemoteSimulatorRequest } from "@/game/battle/pokemonShowdownSimulator";
 import {
     useCallback,
@@ -18,12 +19,9 @@ import type { SelectablePokemon } from "../../team-builder/PartySlotsPreview";
 import type { TowerBattleOverride } from "../gameCanvasHelpers";
 import {
     isActiveRoomSession,
-    type ActiveOnlineRoomSession,
-    type BattlePayloadEntry,
     type OnlineBattleSetup,
     type OnlineBattleSetupState,
     type OnlineRoomSession,
-    type ParticipantReadiness,
 } from "../onlineRoomValidation";
 import { resolveBattleParties } from "../battleCombatantResolver";
 import { evaluateTowerOutcome } from "../towerBattleOutcome";
@@ -52,18 +50,6 @@ const EMPTY_ONLINE_SETUP: OnlineBattleSetup = {
     ruleset: DEFAULT_RULESET,
 };
 
-const IDLE_ONLINE_SETUP: OnlineBattleSetupState = {
-    active: false,
-};
-
-const EMPTY_PAYLOAD: BattlePayloadEntry = {
-    phase: "",
-    statusMessage: "",
-    playerHp: 0,
-    enemyHp: 0,
-    winnerSide: "",
-};
-
 interface UseBattleEngineLifecycleParams {
     canvasRef: RefObject<HTMLCanvasElement>;
     roomSceneStateRef: RefObject<SceneState>;
@@ -72,18 +58,11 @@ interface UseBattleEngineLifecycleParams {
     towerBattle: TowerBattleOverride;
     setTowerBattle: Dispatch<SetStateAction<TowerBattleOverride>>;
     onlineBattleSetup: OnlineBattleSetupState;
-    setOnlineBattleSetup: Dispatch<SetStateAction<OnlineBattleSetupState>>;
-    setOnlineBattleRequest: Dispatch<SetStateAction<RemoteSimulatorRequest>>;
+    battle: BattleSession;
+    returnToRoom: (aborted?: boolean) => Promise<void>;
     onlineRoomRef: RefObject<OnlineRoomSession>;
-    updateOnlineRoom: (
-        updater:
-            | OnlineRoomSession
-            | ((current: OnlineRoomSession) => OnlineRoomSession)
-    ) => OnlineRoomSession;
-    sendRoomState: (room: OnlineRoomSession) => Promise<void>;
     setOnlineRoomError: Dispatch<SetStateAction<string>>;
     setError: Dispatch<SetStateAction<string>>;
-    setIsManualSwitchModalOpen: Dispatch<SetStateAction<boolean>>;
     playerTeam: SelectablePokemon[];
     enemyTeam: SelectablePokemon[];
     playerMovesBySlot: PokemonMoveOption[][];
@@ -122,53 +101,6 @@ function formatErrorMessage(rawErr: unknown, fallbackMessage: string): string {
     return fallbackMessage;
 }
 
-function normalizeBattlePayload(rawPayload: BattleStateEventPayload): BattlePayloadEntry {
-    const phase = typeof rawPayload.phase === "string" ? rawPayload.phase : "";
-    const statusMessage =
-        typeof rawPayload.message === "string" ? rawPayload.message : "";
-    const playerHp =
-        typeof rawPayload.playerHp === "number" && Number.isFinite(rawPayload.playerHp)
-            ? rawPayload.playerHp
-            : 0;
-    const enemyHp =
-        typeof rawPayload.enemyHp === "number" && Number.isFinite(rawPayload.enemyHp)
-            ? rawPayload.enemyHp
-            : 0;
-    const winnerSide =
-        typeof rawPayload.winnerSide === "string" ? rawPayload.winnerSide : "";
-
-    return {
-        phase,
-        statusMessage,
-        playerHp,
-        enemyHp,
-        winnerSide,
-    };
-}
-
-function createCanvasElement(): HTMLCanvasElement {
-    return document.createElement("canvas");
-}
-
-function hasEngineLifecycleMethods(engine: Engine): boolean {
-    return (
-        typeof engine.start === "function" && typeof engine.stop === "function"
-    );
-}
-
-function hasSceneDestroyMethod(scene: BattleScene): boolean {
-    return typeof scene.destroy === "function";
-}
-
-function resetRoomReadinessOnError(room: ActiveOnlineRoomSession): ActiveOnlineRoomSession {
-    const cleared: ParticipantReadiness = { ready: false };
-    return {
-        ...room,
-        ownerState: cleared,
-        guestState: cleared,
-    };
-}
-
 export function useBattleEngineLifecycle({
     canvasRef,
     roomSceneStateRef,
@@ -177,108 +109,36 @@ export function useBattleEngineLifecycle({
     towerBattle,
     setTowerBattle,
     onlineBattleSetup,
-    setOnlineBattleSetup,
-    setOnlineBattleRequest,
+    battle,
+    returnToRoom,
     onlineRoomRef,
-    updateOnlineRoom,
-    sendRoomState,
     setOnlineRoomError,
     setError,
-    setIsManualSwitchModalOpen,
     playerTeam,
     enemyTeam,
     playerMovesBySlot,
     enemyMovesBySlot,
     battleRuleset,
 }: UseBattleEngineLifecycleParams) {
-    const sceneRef = useRef<BattleScene>(
-        isBrowserDomAvailable()
-            ? new BattleScene(new Engine(createCanvasElement()), [], [], {
-                  ruleset: battleRuleset,
-                  remoteOpponent: false,
-                  playerName: "Jogador",
-                  enemyName: "Convidado",
-              })
-            : (undefined as unknown as BattleScene)
-    );
-    const engineRef = useRef<Engine>(
-        isBrowserDomAvailable()
-            ? new Engine(createCanvasElement())
-            : (undefined as unknown as Engine)
-    );
-    const hasActiveEngineRef = useRef(false);
-    const hasSceneRef = useRef(isBrowserDomAvailable());
-    const hasEngineRef = useRef(isBrowserDomAvailable());
+    const engineRef = useRef<Engine | null>(null);
     const towerVictoryHandledRef = useRef(false);
     const lastSyncKeyRef = useRef("");
     const [startingBattle, setStartingBattle] = useState(false);
     const [hud, setHud] = useState<HudState>(INITIAL_HUD);
 
-    const latestConfigRef = useRef({
-        playerTeam,
-        enemyTeam,
-        playerMovesBySlot,
-        enemyMovesBySlot,
-        battleRuleset,
-    });
-    latestConfigRef.current = {
-        playerTeam,
-        enemyTeam,
-        playerMovesBySlot,
-        enemyMovesBySlot,
-        battleRuleset,
-    };
-
-    const actionsRef = useRef({
-        setMode,
-        setTowerBattle,
-        setOnlineBattleSetup,
-        setOnlineBattleRequest,
-        updateOnlineRoom,
-        sendRoomState,
-        setOnlineRoomError,
-        setError,
-        setIsManualSwitchModalOpen,
-    });
-    actionsRef.current = {
-        setMode,
-        setTowerBattle,
-        setOnlineBattleSetup,
-        setOnlineBattleRequest,
-        updateOnlineRoom,
-        sendRoomState,
-        setOnlineRoomError,
-        setError,
-        setIsManualSwitchModalOpen,
-    };
-
-    const stopBattleEngine = useCallback((): void => {
-        if (!hasActiveEngineRef.current) return;
-        hasActiveEngineRef.current = false;
-        if (hasSceneRef.current && hasSceneDestroyMethod(sceneRef.current)) {
-            sceneRef.current.destroy();
-        }
-        if (hasEngineRef.current && hasEngineLifecycleMethods(engineRef.current)) {
-            engineRef.current.stop();
-        }
-    }, []);
-
+    const config = { playerTeam, enemyTeam, playerMovesBySlot, enemyMovesBySlot, battleRuleset };
+    const latestConfigRef = useRef(config);
+    const actions = { setMode, setTowerBattle, returnToRoom, setOnlineRoomError, setError };
+    const actionsRef = useRef(actions);
     useEffect(() => {
-        if (!isBrowserDomAvailable()) return;
-        if (!hasSceneRef.current) {
-            sceneRef.current = new BattleScene(new Engine(createCanvasElement()), [], [], {
-                ruleset: battleRuleset,
-                remoteOpponent: false,
-                playerName: "Jogador",
-                enemyName: "Convidado",
-            });
-            hasSceneRef.current = true;
-        }
-        if (!hasEngineRef.current) {
-            engineRef.current = new Engine(createCanvasElement());
-            hasEngineRef.current = true;
-        }
-    }, [battleRuleset]);
+        latestConfigRef.current = config;
+        actionsRef.current = actions;
+    });
+
+    const stopBattleEngine = useCallback(() => {
+        engineRef.current?.stop();
+        engineRef.current = null;
+    }, []);
 
     useEffect(() => {
         if (mode !== "battle") return;
@@ -294,7 +154,6 @@ export function useBattleEngineLifecycle({
                 setStartingBattle(true);
                 actions.setError("");
                 setHud(INITIAL_HUD);
-                actions.setIsManualSwitchModalOpen(false);
                 towerVictoryHandledRef.current = false;
                 lastSyncKeyRef.current = "";
 
@@ -318,7 +177,6 @@ export function useBattleEngineLifecycle({
                 stopBattleEngine();
                 const engine = new Engine(canvas);
                 engineRef.current = engine;
-                hasEngineRef.current = true;
 
                 const isOnline = onlineBattleSetup.active;
                 const roomSession = onlineRoomRef.current;
@@ -347,75 +205,44 @@ export function useBattleEngineLifecycle({
                         enemyName,
                     }
                 );
-                sceneRef.current = scene;
                 roomSceneStateRef.current = { active: true, scene };
-                hasSceneRef.current = true;
-                hasActiveEngineRef.current = true;
+                const battleId = onlineBattleSetup.active ? onlineBattleSetup.battleId : 0;
+                let sequence = 0;
+                let state: BattleStateEventPayload | undefined;
 
-                engine.events.on("battle:state", (rawPayload: BattleStateEventPayload) => {
+                engine.events.on("battle:state", (payload: BattleStateEventPayload) => {
                     if (cancelled) return;
-                    const safePayload =
-                        typeof rawPayload === "object" && rawPayload !== null
-                            ? normalizeBattlePayload(rawPayload)
-                            : EMPTY_PAYLOAD;
-
-                    setHud((prev: HudState) => {
-                        const next = mergeHudState(prev, rawPayload);
-                        return Object.is(prev, next) ? prev : next;
-                    });
+                    setHud(prev => mergeHudState(prev, payload));
 
                     const room = onlineRoomRef.current;
-                    if (!isOnline || !isActiveRoomSession(room) || room.role !== "owner") {
-                        return;
-                    }
-
-                    const outbound = { ...rawPayload, statusMessage: safePayload.statusMessage };
-                    const syncKey = JSON.stringify(outbound);
-                    if (
-                        syncKey === lastSyncKeyRef.current &&
-                        safePayload.phase !== "finished"
-                    ) {
-                        return;
-                    }
+                    if (state?.phase === "finished" || !battle.matches(battleId) || battle.closing ||
+                        !isActiveRoomSession(room) || room.role !== "owner") return;
+                    const syncKey = JSON.stringify(payload);
+                    if (syncKey === lastSyncKeyRef.current) return;
                     lastSyncKeyRef.current = syncKey;
-
-
-                    void room.connection
-                        .send("battle-state", outbound)
-                        .catch((err) =>
-                            actionsRef.current.setOnlineRoomError(
-                                formatErrorMessage(
-                                    err,
-                                    "Não foi possível sincronizar a batalha."
-                                )
-                            )
-                        );
+                    state = payload;
+                    sequence++;
+                    const sent = state.phase === "finished"
+                        ? battle.deliver(room.connection, "battle-result", { state }, sequence)
+                        : room.connection.send("battle-state", { battleId, sequence, state });
+                    void sent
+                        .catch(err => {
+                            if (!cancelled) actions.setOnlineRoomError(
+                                formatErrorMessage(err, "Não foi possível sincronizar a batalha.")
+                            );
+                        });
                 });
 
-                engine.events.on(
-                    "battle:remote-request",
-                    (payload: RemoteSimulatorRequest) => {
-                        const room = onlineRoomRef.current;
-                        if (!isOnline || !isActiveRoomSession(room) || room.role !== "owner") {
-                            return;
-                        }
-                        void room.connection
-                            .send("opponent-request", payload)
-                            .catch((err) =>
-                                actionsRef.current.setOnlineRoomError(
-                                    formatErrorMessage(
-                                        err,
-                                        "Não foi possível enviar a ação ao convidado."
-                                    )
-                                )
-                            );
-                    }
-                );
-
-                engine.events.on("battle:manual-switch-request", () => {
-                    if (!cancelled) {
-                        actionsRef.current.setIsManualSwitchModalOpen(true);
-                    }
+                engine.events.on("battle:remote-request", (request: RemoteSimulatorRequest) => {
+                    const room = onlineRoomRef.current;
+                    if (cancelled || state?.phase === "finished" || !battle.matches(battleId) || battle.closing ||
+                        !isActiveRoomSession(room) || room.role !== "owner") return;
+                    // Include the current field positions in case a HUD update was lost.
+                    void battle.deliver(room.connection, "opponent-request",
+                        { request, state, sequence }, request.rqid).catch(err => {
+                        if (cancelled || !battle.matches(battleId)) return;
+                        actions.setOnlineRoomError(formatErrorMessage(err, "O convidado não respondeu."));
+                    });
                 });
 
                 await engine.setScene(scene);
@@ -429,25 +256,7 @@ export function useBattleEngineLifecycle({
 
                 if (onlineBattleSetup.active) {
                     actions.setOnlineRoomError(message);
-                    const room = onlineRoomRef.current;
-                    if (isActiveRoomSession(room) && room.role === "owner") {
-                        const nextRoom = resetRoomReadinessOnError(room);
-                        actions.updateOnlineRoom(nextRoom);
-                        void room.connection
-                            .send("battle-aborted")
-                            .then(() => actionsRef.current.sendRoomState(nextRoom))
-                            .catch((notifyErr) =>
-                                actionsRef.current.setOnlineRoomError(
-                                    formatErrorMessage(
-                                        notifyErr,
-                                        `${message} Falha ao notificar estado da sala.`
-                                    )
-                                )
-                            );
-                    }
-                    actions.setOnlineBattleSetup(IDLE_ONLINE_SETUP);
-                    actions.setOnlineBattleRequest({ phase: "", prompt: "", availableActions: [], active: [], forceSwitch: [], teamPreview: false, rqid: 0, side: { pokemon: [] } });
-                    actions.setMode("setup");
+                    await actions.returnToRoom(true);
                 } else {
                     actions.setError(message);
                 }
@@ -464,6 +273,7 @@ export function useBattleEngineLifecycle({
         };
     }, [
         mode,
+        battle,
         towerBattle,
         onlineBattleSetup,
         canvasRef,
@@ -496,7 +306,6 @@ export function useBattleEngineLifecycle({
 
     return {
         canvasRef,
-        sceneRef,
         engineRef,
         hud,
         startingBattle,

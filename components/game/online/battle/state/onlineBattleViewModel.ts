@@ -1,3 +1,4 @@
+import { battlePrompts } from "@/game/battle/turn/battlePrompts";
 import type { BattleCombatant, PartySlotSummary } from "@/game/battle/BattleStats";
 import type { BattleSwitchOption } from "@/game/battle/BattleRenderer";
 import type { BattleMove } from "@/game/battle/BattleRules";
@@ -6,7 +7,7 @@ import {
     type SimulatorRequest,
 } from "@/game/battle/pokemonShowdownSimulator";
 import type { HudState } from "@/components/game/battle-hud/types";
-import { isRequestMemberAvailable, summaryFallbackAlive } from "../adapters/onlineBattleRenderAdapter";
+import { buildSwitchOptions } from "@/game/battle/rendering/battleFrame";
 import { mapParty } from "../adapters/onlineBattlePartyMapper";
 import { resolveOnlineTurnStage } from "./onlineTurnState";
 import { EMPTY_COMBATANT } from "../BattleStageView";
@@ -24,6 +25,9 @@ export interface ConcretePendingTarget {
 
 export interface ConcreteActiveMove {
     move: string;
+    id: string;
+    pp: number;
+    maxpp: number;
     target: string;
     disabled: boolean;
 }
@@ -34,8 +38,6 @@ export interface ConcretePartyRequestItem {
 }
 
 export interface OnlineBattleChoicesSlice {
-    submitting: boolean;
-    submittedForRequest: SimulatorRequest;
     activePartyIndexByRequest: Map<number, number>;
     activePartyIndexes: Set<number>;
     partyRequests: ConcretePartyRequestItem[];
@@ -44,7 +46,7 @@ export interface OnlineBattleChoicesSlice {
     canChoose: boolean;
     switchMenuVisible: boolean;
     canCancelSwitch: boolean;
-    usedSwitchIndexes: number[];
+    switchSlots: ReadonlyMap<number, number>;
     currentPokemonName: string;
     choiceError: string;
     activeMoves: ConcreteActiveMove[];
@@ -85,13 +87,8 @@ export const EMPTY_PENDING_TARGET: ConcretePendingTarget = {
     targets: [],
 };
 
-const EMPTY_PARTY_REQUEST_ITEM: ConcretePartyRequestItem = {
-    active: false,
-    condition: "",
-};
-
 const EMPTY_ACTIVE_MOVE: ConcreteActiveMove = {
-    move: "",
+    move: "", id: "", pp: 0, maxpp: 0,
     target: "",
     disabled: false,
 };
@@ -105,27 +102,6 @@ function hasRequestPayload(request: SimulatorRequest): boolean {
     return Object.keys(request).length > 0;
 }
 
-function hasIndex(list: readonly number[], targetIndex: number): boolean {
-    for (let i = 0; i < list.length; i += 1) {
-        if (list[i] === targetIndex) {
-            return true;
-        }
-    }
-    return false;
-}
-
-function findRequestItemForPartyIndex(
-    choices: OnlineBattleChoicesSlice,
-    partyIndex: number
-): ConcretePartyRequestItem | undefined {
-    for (const [reqIdx, mappedPartyIdx] of choices.activePartyIndexByRequest.entries()) {
-        if (mappedPartyIdx === partyIndex && reqIdx >= 0 && reqIdx < choices.partyRequests.length) {
-            return choices.partyRequests[reqIdx];
-        }
-    }
-    return undefined;
-}
-
 function findActivePartyIndexFromRequest(choices: OnlineBattleChoicesSlice): number {
     for (const [reqIdx, mappedPartyIdx] of choices.activePartyIndexByRequest.entries()) {
         if (reqIdx >= 0 && reqIdx < choices.partyRequests.length && choices.partyRequests[reqIdx].active) {
@@ -133,16 +109,6 @@ function findActivePartyIndexFromRequest(choices: OnlineBattleChoicesSlice): num
         }
     }
     return -1;
-}
-
-function hasUnavailableActiveRequest(partyRequests: readonly ConcretePartyRequestItem[]): boolean {
-    for (let i = 0; i < partyRequests.length; i += 1) {
-        const item = partyRequests[i];
-        if (item.active && !isRequestMemberAvailable(item.condition)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 function buildTargetSelectionMove(name: string, index: number): BattleMove {
@@ -177,88 +143,31 @@ function buildTargetSelectionMove(name: string, index: number): BattleMove {
     };
 }
 
-function buildSwitchOptions(params: {
-    switching: boolean;
-    selfParty: BattleCombatant[];
-    selfSum: PartySlotSummary[];
-    choices: OnlineBattleChoicesSlice;
-    submitted: boolean;
-}): BattleSwitchOption[] {
-    const { switching, selfParty, selfSum, choices, submitted } = params;
-    if (!switching) return [];
-
-    const options: BattleSwitchOption[] = [];
-
-    for (let idx = 0; idx < selfParty.length; idx += 1) {
-        const member = selfParty[idx];
-        const matchedReq = findRequestItemForPartyIndex(choices, idx);
-        const hasReqItem = matchedReq !== undefined;
-        const reqItem = matchedReq !== undefined ? matchedReq : EMPTY_PARTY_REQUEST_ITEM;
-        const active = choices.activePartyIndexes.has(idx) || (hasReqItem && reqItem.active);
-        const memberHp = member.hp > 0 ? member.hp : 0;
-        const alive = hasReqItem
-            ? isRequestMemberAvailable(reqItem.condition)
-            : summaryFallbackAlive(selfSum, idx, member) && memberHp > 0;
-        const used = hasIndex(choices.usedSwitchIndexes, idx);
-
-        options.push({
-            partyIndex: idx,
-            name: cleanText(member.name, "Pokémon"),
-            hp: alive ? memberHp : 0,
-            maxHp: member.maxHp,
-            fainted: !alive,
-            active,
-            disabled: active || !alive || used || submitted,
-        });
-    }
-
-    return options;
-}
-
 function resolveTurnMessage(params: {
     phase: OnlineBattleViewModel["phase"];
     rawMessage: string;
     choiceError: string;
-    forced: boolean;
-    voluntary: boolean;
-    submitted: boolean;
     activeName: string;
     moveName: string;
-    isGuest: boolean;
 }): string {
     const {
         phase,
         rawMessage,
         choiceError,
-        forced,
-        voluntary,
-        submitted,
         activeName,
         moveName,
-        isGuest,
     } = params;
 
     if (phase === "finished") return rawMessage;
     if (choiceError.trim().length > 0) return choiceError;
-    if (forced) {
-        return `O Pokémon ativo desmaiou. Escolhe quem entra no lugar de ${activeName}.`;
-    }
-    if (voluntary) return `Escolhe quem entra no lugar de ${activeName}.`;
-    if (submitted) return "A aguardar a escolha do adversário...";
-    if (phase === "targeting") {
-        return `Escolhe o alvo para ${moveName.length > 0 ? moveName : "o golpe"}.`;
-    }
-    if (phase === "choosing") {
-        return isGuest
-            ? `[Controle Convidado] O que ${activeName} vai fazer?`
-            : `O que ${activeName} vai fazer?`;
-    }
-    if (phase === "waiting") return "A aguardar o outro jogador...";
+    if (phase === "switching") return battlePrompts.switch(activeName);
+    if (phase === "waiting") return battlePrompts.waiting;
+    if (phase === "targeting") return battlePrompts.target(moveName);
+    if (phase === "choosing") return battlePrompts.move(activeName);
     return rawMessage;
 }
 
 export function buildOnlineBattleViewModel(params: {
-    isGuest: boolean;
     battleState: HudState;
     request: SimulatorRequest;
     baseSelf: BattleCombatant[];
@@ -266,20 +175,16 @@ export function buildOnlineBattleViewModel(params: {
     choices: OnlineBattleChoicesSlice;
     submitted: boolean;
 }): OnlineBattleViewModel {
-    const { isGuest, battleState, request, baseSelf, baseFoe, choices, submitted } = params;
+    const { battleState, request, baseSelf, baseFoe, choices, submitted } = params;
 
-    const selfSum = isGuest ? battleState.enemyParty : battleState.playerParty;
-    const foeSum = isGuest ? battleState.playerParty : battleState.enemyParty;
+    const selfSum = battleState.playerParty;
+    const foeSum = battleState.enemyParty;
 
-    const reqActive = findActivePartyIndexFromRequest(choices);
+    const reqActive = submitted ? -1 : findActivePartyIndexFromRequest(choices);
     const hasReqActive = reqActive >= 0;
 
-    const selfActiveList = isGuest
-        ? battleState.enemyActiveIndexes
-        : battleState.playerActiveIndexes;
-    const foeActiveList = isGuest
-        ? battleState.playerActiveIndexes
-        : battleState.enemyActiveIndexes;
+    const selfActiveList = battleState.playerActiveIndexes;
+    const foeActiveList = battleState.enemyActiveIndexes;
 
     const fallbackSelfIdx = selfActiveList.length > 0 ? selfActiveList[0] : 0;
     const fallbackFoeIdx = foeActiveList.length > 0 ? foeActiveList[0] : 0;
@@ -289,6 +194,7 @@ export function buildOnlineBattleViewModel(params: {
 
     const condByIdx = new Map<number, string>();
     for (const [reqIdx, partyIdx] of choices.activePartyIndexByRequest.entries()) {
+        if (submitted) break;
         if (reqIdx >= 0 && reqIdx < choices.partyRequests.length) {
             const reqItem = choices.partyRequests[reqIdx];
             if (reqItem.condition.trim().length > 0) {
@@ -301,8 +207,8 @@ export function buildOnlineBattleViewModel(params: {
         base: baseSelf,
         summary: selfSum,
         activeIdx: selfIdx,
-        hpFallback: isGuest ? battleState.enemyHp : battleState.playerHp,
-        maxHpFallback: isGuest ? battleState.enemyMaxHp : battleState.playerMaxHp,
+        hpFallback: battleState.playerHp,
+        maxHpFallback: battleState.playerMaxHp,
         condByIdx,
     });
 
@@ -310,8 +216,8 @@ export function buildOnlineBattleViewModel(params: {
         base: baseFoe,
         summary: foeSum,
         activeIdx: foeIdx,
-        hpFallback: isGuest ? battleState.playerHp : battleState.enemyHp,
-        maxHpFallback: isGuest ? battleState.playerMaxHp : battleState.enemyMaxHp,
+        hpFallback: battleState.enemyHp,
+        maxHpFallback: battleState.enemyMaxHp,
         condByIdx: new Map(),
     });
 
@@ -328,23 +234,16 @@ export function buildOnlineBattleViewModel(params: {
               ? foeParty[0]
               : EMPTY_COMBATANT;
 
-    const activeHp = activeSelf.currentHp > 0 ? activeSelf.currentHp : activeSelf.hp;
-    const ko =
-        choices.isForceSwitch ||
-        hasUnavailableActiveRequest(choices.partyRequests) ||
-        activeHp <= 0;
-
     const isBattleFinished = choices.isFinished || battleState.phase === "finished";
-    const hasActiveRequest = !isBattleFinished && hasRequestPayload(request) && !submitted;
-    const forced = hasActiveRequest && ko;
-    const voluntary =
-        hasActiveRequest && !ko && choices.canChoose && choices.switchMenuVisible;
-    const switching = forced || voluntary;
+    // A fainted doubles slot can remain on the field with a pass choice.
+    const switching = !isBattleFinished && hasRequestPayload(request) && !submitted &&
+        choices.canChoose && choices.switchMenuVisible;
+    const forced = switching && choices.isForceSwitch;
+    const voluntary = switching && !forced;
     const canCancel = voluntary && choices.canCancelSwitch;
     const hasPendingTarget = choices.pendingTarget.targets.length > 0;
 
     const { stage: phase, locked } = resolveOnlineTurnStage({
-        isGuest,
         battlePhase: battleState.phase,
         request,
         isFinished: choices.isFinished,
@@ -354,13 +253,9 @@ export function buildOnlineBattleViewModel(params: {
         isSwitching: switching,
     });
 
-    const switchOptions = buildSwitchOptions({
-        switching,
-        selfParty,
-        selfSum,
-        choices,
-        submitted,
-    });
+    const switchOptions = switching
+        ? buildSwitchOptions(selfParty, choices.activePartyIndexes, choices.switchSlots)
+        : [];
 
     const activeName = cleanText(
         choices.currentPokemonName,
@@ -378,12 +273,8 @@ export function buildOnlineBattleViewModel(params: {
         phase,
         rawMessage,
         choiceError: choices.choiceError,
-        forced,
-        voluntary,
-        submitted,
         activeName,
         moveName,
-        isGuest,
     });
 
     return {
@@ -410,8 +301,6 @@ export function buildDisplayMoves(params: {
     activeMoves: ConcreteActiveMove[];
     generation: number;
     activeSelfMoves: BattleMove[];
-    fallbackMoves: BattleMove[];
-    isGuest: boolean;
 }): BattleMove[] {
     const {
         phase,
@@ -420,8 +309,6 @@ export function buildDisplayMoves(params: {
         activeMoves,
         generation,
         activeSelfMoves,
-        fallbackMoves,
-        isGuest,
     } = params;
 
     if (phase === "targeting" && pendingTarget.targets.length > 0) {
@@ -444,16 +331,14 @@ export function buildDisplayMoves(params: {
                     move: move.move,
                     target: move.target,
                     disabled: move.disabled,
-                    id: "",
-                    pp: 0,
-                    maxpp: 0,
+                    id: move.id,
+                    pp: move.pp,
+                    maxpp: move.maxpp,
                 })
             );
         }
         return moves;
     }
 
-    if (isGuest) return activeSelfMoves;
-    if (activeSelfMoves.length > 0) return activeSelfMoves;
-    return fallbackMoves;
+    return activeSelfMoves;
 }

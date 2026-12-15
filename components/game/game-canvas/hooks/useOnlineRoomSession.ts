@@ -1,3 +1,4 @@
+import { BattleSession, EMPTY_REQUEST } from "@/game/online/protocol/battleSession";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { toBattleCombatant } from "@/game/battle/BattleAdapter";
 import type { BattleRuleset, SimulatorRequest } from "@/game/battle/pokemonShowdownSimulator";
@@ -15,6 +16,7 @@ import type { SelectablePokemon } from "../../team-builder/PartySlotsPreview";
 import { applyChosenMovesToCombatant } from "../gameCanvasHelpers";
 import {
     canStartOnlineBattle,
+    resetBothReadyStates,
     getMinimumTeamSizeForFormat,
     isActiveRoomSession,
     type ActiveOnlineRoomSession,
@@ -25,7 +27,7 @@ import {
     type OpponentPresence,
     type ParticipantReadiness,
 } from "../onlineRoomValidation";
-import { applyRoomPresence, dispatchRoomMessage } from "../onlineRoomMessages";
+import { applyRoomPresence, dispatchRoomMessage, type RoomMessageHandlers } from "../onlineRoomMessages";
 
 type SessionMode = "setup" | "tower" | "battle" | "onlineBattle";
 
@@ -45,7 +47,6 @@ interface InactiveSceneState {
 export type SceneState = ActiveSceneState | InactiveSceneState;
 
 interface UseOnlineRoomSessionParams {
-    mode: SessionMode;
     setMode: Dispatch<SetStateAction<SessionMode>>;
     battleRuleset: BattleRuleset;
     setBattleRuleset: Dispatch<SetStateAction<BattleRuleset>>;
@@ -53,7 +54,6 @@ interface UseOnlineRoomSessionParams {
     playerMovesBySlot: PokemonMoveOption[][];
     setEnemyTeam: Dispatch<SetStateAction<SelectablePokemon[]>>;
     setEnemyMovesBySlot: Dispatch<SetStateAction<PokemonMoveOption[][]>>;
-    setIsManualSwitchModalOpen: Dispatch<SetStateAction<boolean>>;
 }
 
 const DEFAULT_RULESET: BattleRuleset = {
@@ -72,19 +72,6 @@ const IDLE_ONLINE_SETUP: OnlineBattleSetupState = {
 
 const INACTIVE_SCENE_STATE: SceneState = {
     active: false,
-};
-
-const EMPTY_SIMULATOR_REQUEST: SimulatorRequest = {
-    phase: "",
-    prompt: "",
-    availableActions: [],
-    active: [],
-    forceSwitch: [],
-    teamPreview: false,
-    rqid: 0,
-    side: {
-        pokemon: [],
-    },
 };
 
 function isBrowserWindowAvailable(): boolean {
@@ -128,17 +115,7 @@ function clearOwnReadyState(room: ActiveOnlineRoomSession): ActiveOnlineRoomSess
     return { ...room, guestState: cleared };
 }
 
-function resetBothReadyStates(room: ActiveOnlineRoomSession): ActiveOnlineRoomSession {
-    const cleared: ParticipantReadiness = { ready: false };
-    return {
-        ...room,
-        ownerState: cleared,
-        guestState: cleared,
-    };
-}
-
 export function useOnlineRoomSession({
-    mode,
     setMode,
     battleRuleset,
     setBattleRuleset,
@@ -146,7 +123,6 @@ export function useOnlineRoomSession({
     playerMovesBySlot,
     setEnemyTeam,
     setEnemyMovesBySlot,
-    setIsManualSwitchModalOpen,
 }: UseOnlineRoomSessionParams) {
     const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSession>(IDLE_ROOM_SESSION);
     const [onlineRoomError, setOnlineRoomError] = useState("");
@@ -154,26 +130,21 @@ export function useOnlineRoomSession({
     const [onlineBattleSetup, setOnlineBattleSetup] =
         useState<OnlineBattleSetupState>(IDLE_ONLINE_SETUP);
     const [onlineBattleRequest, setOnlineBattleRequest] = useState<SimulatorRequest>(
-        EMPTY_SIMULATOR_REQUEST
+        EMPTY_REQUEST
     );
     const [onlineBattleState, setOnlineBattleState] = useState<HudState>(INITIAL_HUD);
 
     const onlineRoomRef = useRef<OnlineRoomSession>(IDLE_ROOM_SESSION);
     const sceneStateRef = useRef<SceneState>(INACTIVE_SCENE_STATE);
-    const pendingGuestChoiceRef = useRef("");
+    const [battle] = useState(() => new BattleSession());
     const stopBattleEngineRef = useRef<() => void>(() => {});
     const autoJoinHandledRef = useRef(false);
-    const onlineBattleEndHandledRef = useRef(false);
-
-    const playerTeamRef = useRef(playerTeam);
-    const playerMovesRef = useRef(playerMovesBySlot);
-    const setEnemyTeamRef = useRef(setEnemyTeam);
-    const setEnemyMovesRef = useRef(setEnemyMovesBySlot);
-
-    playerTeamRef.current = playerTeam;
-    playerMovesRef.current = playerMovesBySlot;
-    setEnemyTeamRef.current = setEnemyTeam;
-    setEnemyMovesRef.current = setEnemyMovesBySlot;
+    useEffect(() => () => {
+        battle.reset();
+        const room = onlineRoomRef.current;
+        onlineRoomRef.current = IDLE_ROOM_SESSION;
+        if (isActiveRoomSession(room)) void room.connection.close().catch(() => {});
+    }, [battle]);
 
     function updateOnlineRoom(
         updater:
@@ -185,10 +156,6 @@ export function useOnlineRoomSession({
         onlineRoomRef.current = next;
         setOnlineRoom(next);
         return next;
-    }
-
-    function setActiveScene(scene: BattleScene): void {
-        sceneStateRef.current = { active: true, scene };
     }
 
     function clearActiveScene(): void {
@@ -230,18 +197,44 @@ export function useOnlineRoomSession({
         await room.connection.send("room-state", makeRoomStateMessage(room));
     }
 
-    const sendRoomStateRef = useRef(sendRoomState);
-    sendRoomStateRef.current = sendRoomState;
-
     function stopOnlineBattle(): void {
-        pendingGuestChoiceRef.current = "";
-        onlineBattleEndHandledRef.current = false;
+        battle.end();
+        setOnlineBattleState(INITIAL_HUD);
         clearActiveScene();
         stopBattleEngineRef.current();
-        setIsManualSwitchModalOpen(false);
-        setOnlineBattleRequest(EMPTY_SIMULATOR_REQUEST);
+        setOnlineBattleRequest(EMPTY_REQUEST);
         setOnlineBattleSetup(IDLE_ONLINE_SETUP);
         setMode("setup");
+    }
+
+    function onBattleEnd(aborted: boolean): void {
+        const room = onlineRoomRef.current;
+        stopOnlineBattle();
+        if (!isActiveRoomSession(room)) return;
+        updateOnlineRoom(resetBothReadyStates(room));
+        if (aborted) setOnlineRoomError("O anfitrião interrompeu a batalha.");
+    }
+
+    async function returnToRoom(aborted = false): Promise<void> {
+        const room = onlineRoomRef.current;
+        const id = battle.id;
+        if (!id || battle.closing || !isActiveRoomSession(room)) return;
+        try {
+            await battle.deliver(room.connection, aborted ? "battle-aborted" : "battle-finished");
+        } catch (err) {
+            setOnlineRoomError(formatErrorMessage(err, "Não foi possível avisar o outro jogador."));
+        } finally {
+            if (battle.matches(id)) onBattleEnd(false);
+        }
+    }
+
+    async function submitOnlineChoice(choice: string): Promise<void> {
+        const room = onlineRoomRef.current;
+        if (!isActiveRoomSession(room) || room.role !== "guest" ||
+            !onlineBattleSetup.active || !battle.matches(onlineBattleSetup.battleId)) {
+            throw new Error("A conexão com a batalha foi encerrada.");
+        }
+        await battle.deliver(room.connection, "opponent-choice", { choice }, onlineBattleRequest.rqid);
     }
 
     async function endRoomBecauseOpponentLeft(): Promise<void> {
@@ -265,18 +258,16 @@ export function useOnlineRoomSession({
         }
     }
 
-    const messageHandlers = {
+    const messageHandlers: RoomMessageHandlers = {
         getRoom: () => onlineRoomRef.current,
         updateRoom: updateOnlineRoom,
-        getSceneState: () => sceneStateRef.current,
-        setActiveScene,
-        clearActiveScene,
-        getPendingGuestChoice: () => pendingGuestChoiceRef.current,
-        setPendingGuestChoice: (choice: string) => {
-            pendingGuestChoiceRef.current = choice;
+        submitOpponentChoice: (choice, rqid) => {
+            const current = sceneStateRef.current;
+            return current.active && current.scene.submitRemoteOpponentChoice(choice, rqid);
         },
-        sendRoomState: (r: OnlineRoomSession = onlineRoomRef.current) =>
-            sendRoomStateRef.current(r),
+        battle,
+        onBattleEnd,
+        sendRoomState,
         onOpponentLeft: endRoomBecauseOpponentLeft,
         onError: setOnlineRoomError,
         setBattleRuleset,
@@ -284,21 +275,7 @@ export function useOnlineRoomSession({
         setOnlineBattleRequest,
         setOnlineBattleState,
         setMode,
-        resetEndFlag: () => {
-            onlineBattleEndHandledRef.current = false;
-        },
     };
-
-    useEffect(() => {
-        if (
-            sceneStateRef.current.active &&
-            pendingGuestChoiceRef.current.length > 0
-        ) {
-            const queued = pendingGuestChoiceRef.current;
-            pendingGuestChoiceRef.current = "";
-            sceneStateRef.current.scene.submitRemoteOpponentChoice(queued);
-        }
-    }, [mode, onlineBattleSetup]);
 
     async function connectToRoom(
         code: string,
@@ -324,6 +301,8 @@ export function useOnlineRoomSession({
                 normalizedCode,
                 player,
                 (msg) => {
+                    const current = onlineRoomRef.current;
+                    if (!isActiveRoomSession(current) || current.playerId !== player.id) return;
                     void dispatchRoomMessage(msg, messageHandlers).catch((err) =>
                         setOnlineRoomError(
                             formatErrorMessage(
@@ -333,7 +312,12 @@ export function useOnlineRoomSession({
                         )
                     );
                 },
-                (players) => applyRoomPresence(players, messageHandlers)
+                (players) => {
+                    const current = onlineRoomRef.current;
+                    if (isActiveRoomSession(current) && current.playerId === player.id) {
+                        applyRoomPresence(players, messageHandlers);
+                    }
+                }
             );
 
             const players = connection.presencePlayers();
@@ -394,15 +378,16 @@ export function useOnlineRoomSession({
                 settings,
             };
 
+            battle.reset();
             updateOnlineRoom(session);
-            setEnemyTeamRef.current([]);
-            setEnemyMovesRef.current([]);
+            setEnemyTeam([]);
+            setEnemyMovesBySlot([]);
             if (role === "owner") {
                 await sendRoomState(session);
             } else {
                 await connection.send("request-room-state");
             }
-            applyRoomPresence(players, messageHandlers);
+            applyRoomPresence(connection.presencePlayers(), messageHandlers);
         } catch (err) {
             setOnlineRoomError(
                 formatErrorMessage(
@@ -416,7 +401,7 @@ export function useOnlineRoomSession({
     }
 
     const connectToRoomRef = useRef(connectToRoom);
-    connectToRoomRef.current = connectToRoom;
+    useEffect(() => { connectToRoomRef.current = connectToRoom; });
 
     async function leaveOnlineRoom(notifyOpponent: boolean = true): Promise<void> {
         const room = onlineRoomRef.current;
@@ -481,8 +466,8 @@ export function useOnlineRoomSession({
             }
 
             const minSize = getMinimumTeamSizeForFormat(room.settings.format);
-            const currentTeam = playerTeamRef.current;
-            const currentMoves = playerMovesRef.current;
+            const currentTeam = playerTeam;
+            const currentMoves = playerMovesBySlot;
             if (currentTeam.length < minSize) {
                 throw {
                     message: `Escolha pelo menos ${minSize} Pokémon antes de confirmar.`,
@@ -538,8 +523,9 @@ export function useOnlineRoomSession({
             return;
         }
 
-        const setupState: OnlineBattleSetupState = {
-            active: true,
+        const battleId = battle.nextId;
+        if (!battle.begin(battleId)) return;
+        const setup = {
             ownerParty: room.ownerState.team,
             guestParty: room.guestState.team,
             ruleset: room.settings,
@@ -547,23 +533,17 @@ export function useOnlineRoomSession({
         setRoomBusy(true);
         setOnlineRoomError("");
         try {
-            await room.connection.send("battle-start", {
-                ownerParty: setupState.ownerParty,
-                guestParty: setupState.guestParty,
-                ruleset: setupState.ruleset,
-            });
-            setOnlineBattleSetup(setupState);
+            await battle.deliver(room.connection, "battle-start", { setup });
+            if (!battle.matches(battleId)) return;
+            setOnlineBattleSetup({ ...setup, active: true, battleId });
             setOnlineBattleState(INITIAL_HUD);
-            setOnlineBattleRequest(EMPTY_SIMULATOR_REQUEST);
-            onlineBattleEndHandledRef.current = false;
+            setOnlineBattleRequest(EMPTY_REQUEST);
             setMode("battle");
         } catch (err) {
-            setOnlineRoomError(
-                formatErrorMessage(
-                    err,
-                    "Não foi possível iniciar a batalha online."
-                )
-            );
+            if (battle.matches(battleId)) {
+                setOnlineRoomError(formatErrorMessage(err, "Não foi possível iniciar a batalha online."));
+                await returnToRoom(true);
+            }
         } finally {
             setRoomBusy(false);
         }
@@ -621,43 +601,11 @@ export function useOnlineRoomSession({
         void connectToRoomRef.current(inviteCode, "guest", "Jogador");
     }, []);
 
-    useEffect(() => {
-        if (
-            mode !== "battle" ||
-            !onlineBattleSetup.active ||
-            onlineBattleState.phase !== "finished"
-        ) {
-            return;
-        }
-        if (onlineBattleEndHandledRef.current) return;
-        onlineBattleEndHandledRef.current = true;
-
-        const room = onlineRoomRef.current;
-        if (!isActiveRoomSession(room) || room.role !== "owner") {
-            return;
-        }
-
-        const nextRoom = resetBothReadyStates(room);
-        updateOnlineRoom(nextRoom);
-        void (async () => {
-            try {
-                await room.connection.send("battle-finished");
-                await sendRoomStateRef.current(nextRoom);
-            } catch (err) {
-                setOnlineRoomError(
-                    formatErrorMessage(
-                        err,
-                        "A batalha terminou, mas não foi possível notificar a sala."
-                    )
-                );
-            } finally {
-                stopOnlineBattle();
-            }
-        })();
-    }, [mode, onlineBattleSetup, onlineBattleState.phase]);
-
     return {
         onlineRoom,
+        battle,
+        returnToRoom,
+        submitOnlineChoice,
         onlineRoomRef,
         sceneStateRef,
         stopBattleEngineRef,

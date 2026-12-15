@@ -10,7 +10,6 @@ export type OnlineTurnStage =
     | "executing";
 
 interface ResolveTurnStageParams {
-    isGuest: boolean;
     battlePhase: HudState["phase"];
     request: SimulatorRequest | null;
     isFinished: boolean;
@@ -32,20 +31,12 @@ export function resolveOnlineTurnStage(params: ResolveTurnStageParams): {
         return { stage: "switching", locked: params.alreadySubmitted };
     }
 
-    if (params.alreadySubmitted) {
-        return { stage: "waiting", locked: true };
-    }
-
-    const canActNow = Boolean(params.request) && params.canChoose;
+    const canActNow = !params.alreadySubmitted && Boolean(params.request) && params.canChoose;
     if (canActNow) {
         return {
             stage: params.hasPendingTarget ? "targeting" : "choosing",
             locked: false,
         };
-    }
-
-    if (params.isGuest) {
-        return { stage: "waiting", locked: true };
     }
 
     return {

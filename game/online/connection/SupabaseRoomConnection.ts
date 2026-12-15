@@ -63,6 +63,12 @@ export class SupabaseRoomConnection {
             },
         });
 
+        // track() may acknowledge before the presence snapshot arrives.
+        // Wait for our own entry and, when joining, for the room owner.
+        const hasJoined = (players: OnlineRoomPlayer[]) =>
+            players.some(entry => entry.id === player.id) &&
+            (player.role === "owner" || players.some(entry => entry.role === "owner"));
+        let notifyJoined: (() => void) | undefined;
         channel
             .on("broadcast", { event: "room-message" }, (event) => {
                 const message: unknown = event.payload;
@@ -71,7 +77,9 @@ export class SupabaseRoomConnection {
                 }
             })
             .on("presence", { event: "sync" }, () => {
-                onPresence(extractPresencePlayers(channel));
+                const players = extractPresencePlayers(channel);
+                if (notifyJoined && hasJoined(players)) notifyJoined();
+                onPresence(players);
             });
 
         const connection = new SupabaseRoomConnection(
@@ -105,6 +113,20 @@ export class SupabaseRoomConnection {
 
             if (trackStatus !== "ok") {
                 throw new Error("Não foi possível registrar sua presença na sala.");
+            }
+
+            if (!hasJoined(connection.presencePlayers())) {
+                await new Promise<void>(resolve => {
+                    const timer = setTimeout(resolve, 4000);
+                    notifyJoined = () => {
+                        clearTimeout(timer);
+                        resolve();
+                    };
+                });
+                notifyJoined = undefined;
+                if (!connection.presencePlayers().some(entry => entry.id === player.id)) {
+                    throw new Error("Não foi possível sincronizar os jogadores da sala. Tente novamente.");
+                }
             }
         } catch (error) {
             await client.removeChannel(channel);

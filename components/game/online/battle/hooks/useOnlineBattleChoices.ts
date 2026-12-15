@@ -1,23 +1,22 @@
-import { getRequestKind } from "@/game/battle/turn/requestChoices";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BattleCombatant } from "@/game/battle/BattleStats";
 import type { HudState } from "@/components/game/battle-hud/types";
 import type {
     SimulatorRequest,
-    SimulatorRequestedMove,
 } from "@/game/battle/pokemonShowdownSimulator";
 import { getTargets, type ChoiceTarget } from "../requests/showdownRequestTargets";
 import {
     createInitialChoices,
     formatChoicesPayload,
-    getUsedSwitchIndexes,
+    availableSwitches,
+    getRequestKind,
+    isLockedMoveRequest,
     hasCompleteChoices,
-} from "../requests/onlineChoiceSubmission";
+} from "@/game/battle/turn/requestChoices";
 import {
     getCurrentActivePokemonName,
     mapRequestPartyIndexes,
     resolveActivePartyIndexes,
-    resolveSwitchRequestSlot,
 } from "../requests/onlinePartyRequestMapping";
 
 interface UseOnlineBattleChoicesParams {
@@ -39,20 +38,15 @@ const EMPTY_PENDING_TARGET: PendingTargetState = {
     targets: [],
 };
 
-const SPREAD_OR_SELF_TARGETS = new Set([
-    "self",
-    "allAdjacent",
-    "allAdjacentFoes",
-    "allySide",
-    "foeSide",
-    "all",
-]);
-
-function isSameRequest(
-    first: SimulatorRequest,
-    second: SimulatorRequest
-): boolean {
-    return first === second || (first.rqid > 0 && first.rqid === second.rqid);
+function initialTurn(request: SimulatorRequest) {
+    return {
+        request,
+        choices: createInitialChoices(request),
+        pendingTarget: EMPTY_PENDING_TARGET,
+        manualSwitchSlot: -1,
+        submitted: false,
+        error: "",
+    };
 }
 
 export function useOnlineBattleChoices({
@@ -61,300 +55,119 @@ export function useOnlineBattleChoices({
     battleState,
     onSubmitChoice,
 }: UseOnlineBattleChoicesParams) {
-    const submittedRequestRef = useRef<SimulatorRequest>(request);
-    const hasSubmittedRef = useRef<boolean>(false);
-
-    const [choiceState, setChoiceState] = useState<{
-        request: SimulatorRequest;
-        choices: string[];
-    }>({
-        request,
-        choices: createInitialChoices(request),
-    });
-
-    const choices = isSameRequest(choiceState.request, request)
-        ? choiceState.choices
-        : createInitialChoices(request);
-
-    const [pendingTargetState, setPendingTargetState] = useState<{
-        request: SimulatorRequest;
-        value: PendingTargetState;
-    }>({
-        request,
-        value: EMPTY_PENDING_TARGET,
-    });
-
-    const rawPendingTarget = isSameRequest(pendingTargetState.request, request)
-        ? pendingTargetState.value
-        : EMPTY_PENDING_TARGET;
-
-    const pendingTarget =
-        rawPendingTarget.slot >= 0 && rawPendingTarget.moveIndex >= 0
-            ? rawPendingTarget
-            : EMPTY_PENDING_TARGET;
-
-    const [manualSwitchState, setManualSwitchState] = useState<{
-        request: SimulatorRequest;
-        slot: number;
-    }>({
-        request,
-        slot: -1,
-    });
-
-    const manualSwitchSlot = isSameRequest(manualSwitchState.request, request)
-        ? manualSwitchState.slot
-        : -1;
-
-    const [choiceErrorState, setChoiceErrorState] = useState<{
-        request: SimulatorRequest;
-        error: string;
-    }>({
-        request,
-        error: "",
-    });
-
-    const choiceError = isSameRequest(choiceErrorState.request, request)
-        ? choiceErrorState.error
-        : "";
-
-    const [submittedState, setSubmittedState] = useState<{
-        request: SimulatorRequest;
-        submitting: boolean;
-    }>({
-        request,
-        submitting: false,
-    });
-
-    const submittedForRequest =
-        (hasSubmittedRef.current && isSameRequest(submittedRequestRef.current, request)) ||
-        (hasSubmittedRef.current && isSameRequest(submittedState.request, request))
-            ? request
-            : ({} as SimulatorRequest);
-
-    const submitting = isSameRequest(submittedState.request, request)
-        ? submittedState.submitting
-        : false;
-
-    useEffect(() => {
-        if (
-            hasSubmittedRef.current &&
-            !isSameRequest(submittedRequestRef.current, request)
-        ) {
-            hasSubmittedRef.current = false;
-            submittedRequestRef.current = request;
-        }
-    }, [request]);
-
-    const slotCount = Math.max(
-        request.active ? request.active.length : 0,
-        request.forceSwitch ? request.forceSwitch.length : 0
-    );
+    // The room session rejects repeated/outdated requests before updating React.
+    const [state, setState] = useState(() => initialTurn(request));
+    const turn = state.request === request ? state : initialTurn(request);
+    const { choices, manualSwitchSlot, pendingTarget, submitted } = turn;
+    const sending = useRef<SimulatorRequest | null>(null);
     const kind = getRequestKind(request);
     const isForceSwitch = kind === "switch";
     const partyRequests = useMemo(() => request.side?.pokemon ?? [], [request]);
 
+    const selfActiveIndexes = battleState.playerActiveIndexes;
     const activePartyIndexByRequest = useMemo(
-        () => mapRequestPartyIndexes(ownParty, partyRequests, battleState.enemyActiveIndexes),
-        [ownParty, partyRequests, battleState.enemyActiveIndexes]
+        () => mapRequestPartyIndexes(ownParty, partyRequests, selfActiveIndexes),
+        [ownParty, partyRequests, selfActiveIndexes]
     );
 
-    const usedSwitchIndexes = useMemo(() => getUsedSwitchIndexes(choices), [choices]);
+    const switchSlots = availableSwitches(request, choices, index => activePartyIndexByRequest.get(index));
 
     const activePartyIndexes = useMemo(
         () =>
             resolveActivePartyIndexes({
                 activePartyIndexByRequest,
                 partyRequests,
-                playerActiveIndexes: battleState.enemyActiveIndexes,
+                playerActiveIndexes: selfActiveIndexes,
             }),
-        [activePartyIndexByRequest, partyRequests, battleState.enemyActiveIndexes]
+        [activePartyIndexByRequest, partyRequests, selfActiveIndexes]
     );
 
-    function setPendingTarget(value: PendingTargetState): void {
-        setPendingTargetState({ request, value });
-    }
-
-    function setManualSwitchSlot(slot: number): void {
-        setManualSwitchState({ request, slot });
-    }
-
-    const currentSlot = choices.findIndex((choice) => choice.trim().length === 0);
+    const currentSlot = choices.findIndex(choice => !choice);
+    const isFinished = battleState.phase === "finished";
+    const canChoose = !isFinished && !submitted && currentSlot >= 0;
+    const activeMoves = canChoose ? request.active?.[currentSlot]?.moves ?? [] : [];
     const currentPokemonName = getCurrentActivePokemonName(partyRequests, currentSlot);
+    const switchMenuVisible = canChoose && (manualSwitchSlot >= 0 || isForceSwitch);
 
-    async function submitChoiceValue(value: string) {
-        const alreadySent =
-            submitting ||
-            (hasSubmittedRef.current && isSameRequest(submittedRequestRef.current, request));
-        if (alreadySent) {
-            return;
-        }
-
-        hasSubmittedRef.current = true;
-        submittedRequestRef.current = request;
-        setSubmittedState({ request, submitting: true });
-        setChoiceErrorState({ request, error: "" });
-
+    const submit = useCallback(async (value: string) => {
+        if (sending.current === request || isFinished) return;
+        sending.current = request;
+        setState(previous => ({
+            ...(previous.request === request ? previous : initialTurn(request)),
+            submitted: true, error: "",
+        }));
         try {
             await onSubmitChoice(value);
-            setSubmittedState({ request, submitting: false });
-        } catch (error: unknown) {
-            hasSubmittedRef.current = false;
-            submittedRequestRef.current = request;
-            setChoiceState({ request, choices: createInitialChoices(request) });
-            setSubmittedState({ request, submitting: false });
-            setChoiceErrorState({
-                request,
-                error:
-                    error instanceof Error
-                        ? error.message
-                        : "Não foi possível enviar a sua escolha.",
+        } catch (error) {
+            if (sending.current !== request) return;
+            sending.current = null;
+            setState(previous => previous.request !== request ? previous : {
+                ...initialTurn(request),
+                error: error instanceof Error ? error.message : "Não foi possível enviar a escolha.",
             });
         }
-    }
+    }, [request, isFinished, onSubmitChoice]);
 
-    async function submitIfComplete(nextChoices: string[]) {
-        if (!hasCompleteChoices(nextChoices)) return;
-        await submitChoiceValue(formatChoicesPayload(nextChoices));
-    }
-
-    const teamPreview = kind === "teamPreview";
-
+    const preview = kind === "teamPreview";
+    const automatic = preview ? "team " + ownParty.map((_, i) => i + 1).join("") :
+        hasCompleteChoices(choices) ? formatChoicesPayload(choices) : "";
     useEffect(() => {
-        if (
-            !teamPreview ||
-            submitting ||
-            (hasSubmittedRef.current && isSameRequest(submittedRequestRef.current, request))
-        ) {
-            return;
-        }
-        const defaultTeamChoice =
-            choices.length > 0
-                ? choices
-                : [`team ${ownParty.map((_, index) => index + 1).join("")}`];
-        if (!hasCompleteChoices(defaultTeamChoice)) return;
-        void submitChoiceValue(formatChoicesPayload(defaultTeamChoice));
-    }, [request, teamPreview, choices, ownParty, submitting]);
+        if (!automatic || submitted || turn.error || isFinished) return;
+        // Defer auto-selection so an unmounted preview never submits.
+        const timer = setTimeout(() => void submit(automatic), 0);
+        return () => clearTimeout(timer);
+    }, [automatic, submitted, turn.error, isFinished, submit]);
 
-    function setChoice(slot: number, value: string) {
-        if (slot < 0 || slot >= choices.length) return;
+    function choose(command: string) {
+        if (!canChoose) return;
         const next = [...choices];
-        next[slot] = value;
-        setChoiceState({ request, choices: next });
-        void submitIfComplete(next);
+        next[currentSlot] = command;
+        setState({ ...turn, choices: next, pendingTarget: EMPTY_PENDING_TARGET, manualSwitchSlot: -1, error: "" });
+        if (hasCompleteChoices(next)) void submit(formatChoicesPayload(next));
     }
 
-    const isFinished = battleState.phase === "finished";
-    const isExecuting = battleState.phase === "executing";
-    const alreadySubmittedCurrentRequest =
-        submitting ||
-        (hasSubmittedRef.current && isSameRequest(submittedRequestRef.current, request));
-
-    const hasPendingRequestChoice =
-        (kind === "move" || kind === "switch") &&
-        slotCount > 0 &&
-        currentSlot >= 0 &&
-        !alreadySubmittedCurrentRequest;
-
-    const canChoose =
-        !isFinished &&
-        hasPendingRequestChoice &&
-        (!isExecuting || isForceSwitch || Boolean(request.active?.length));
-
-    const activeMoves = canChoose ? (request.active?.[currentSlot]?.moves ?? []) : [];
-
-    const switchMenuVisible = canChoose && (manualSwitchSlot >= 0 || isForceSwitch);
-    const canPassSwitch = false;
-    const canCancelSwitch = manualSwitchSlot >= 0 && !isForceSwitch;
-
-    let currentActiveRequestIndex = -1;
-    if (currentSlot >= 0) {
-        let activeSeen = 0;
-        for (let index = 0; index < partyRequests.length; index++) {
-            if (partyRequests[index]?.active) {
-                if (activeSeen === currentSlot) {
-                    currentActiveRequestIndex = index;
-                    break;
-                }
-                activeSeen++;
-            }
-        }
-    }
-
-    const activePartyIndex =
-        currentActiveRequestIndex < 0
-            ? -1
-            : (activePartyIndexByRequest.get(currentActiveRequestIndex) ?? -1);
-
-    function handleMove(move: SimulatorRequestedMove, moveIndex: number) {
-        if (!canChoose || currentSlot < 0) return;
-        const isSpreadOrSelfTarget = SPREAD_OR_SELF_TARGETS.has(move.target);
-        const targets = getTargets(
-            move.target,
-            currentSlot,
-            partyRequests,
-            activePartyIndexByRequest,
-            battleState.playerParty,
-            battleState.playerActiveIndexes
-        );
-        if (!isSpreadOrSelfTarget && targets.length > 1) {
-            setPendingTarget({ slot: currentSlot, moveIndex, targets });
+    function handleMove(moveIndex: number) {
+        const move = activeMoves[moveIndex];
+        if (!canChoose || !move || move.disabled || switchMenuVisible || pendingTarget.slot >= 0) return;
+        if (isLockedMoveRequest(activeMoves) || choices.length === 1) {
+            choose("move " + (moveIndex + 1));
             return;
         }
+        const targets = getTargets(
+            move.target, currentSlot, partyRequests, activePartyIndexByRequest,
+            battleState.enemyParty,
+            battleState.enemyActiveIndexes
+        );
+        if (targets.length > 0) {
+            setState({ ...turn, pendingTarget: { slot: currentSlot, moveIndex, targets } });
+            return;
+        }
+        choose("move " + (moveIndex + 1));
+    }
 
-        const target = !isSpreadOrSelfTarget && targets.length === 1 ? targets[0] : undefined;
-        setChoice(currentSlot, `move ${moveIndex + 1}${target && target.choice !== 0 ? ` ${target.choice}` : ""}`);
+    function handleTarget(index: number) {
+        const target = pendingTarget.targets[index];
+        if (pendingTarget.slot !== currentSlot || !target) return;
+        choose("move " + (pendingTarget.moveIndex + 1) + " " + target.choice);
     }
 
     function handleSwitch(partyIndex: number) {
-        const canPerformSwitch =
-            canChoose || (isForceSwitch && !isFinished && currentSlot >= 0);
-        if (!canPerformSwitch || currentSlot < 0) return;
+        if (!switchMenuVisible) return;
+        const slot = switchSlots.get(partyIndex);
+        if (slot !== undefined) choose("switch " + slot);
+    }
 
-        const simulatorSlotNumber = resolveSwitchRequestSlot({
-            partyIndex,
-            ownParty,
-            partyRequests,
-            activePartyIndexByRequest,
-            activePartyIndexes,
-            usedSwitchIndexes,
-            playerPartySummary: battleState.enemyParty,
-        });
-
-        if (simulatorSlotNumber === null) return;
-
-        setManualSwitchSlot(-1);
-        setChoice(currentSlot, `switch ${simulatorSlotNumber}`);
+    function setManualSwitch(open: boolean) {
+        if (!canChoose || isForceSwitch || pendingTarget.slot >= 0 || (open && !switchSlots.size)) return;
+        setState({ ...turn, manualSwitchSlot: open ? currentSlot : -1 });
     }
 
     return {
-        choices,
-        currentSlot,
-        activeMoves,
-        activePartyIndex,
-        currentPokemonName,
-        isForceSwitch,
-        pendingTarget:
-            pendingTarget.slot >= 0 && pendingTarget.moveIndex >= 0
-                ? pendingTarget
-                : EMPTY_PENDING_TARGET,
-        setPendingTarget,
-        manualSwitchSlot,
-        setManualSwitchSlot,
-        choiceError,
-        submittedForRequest,
-        submitting,
-        teamPreview,
-        isFinished,
-        canChoose,
-        switchMenuVisible,
-        canPassSwitch,
-        canCancelSwitch,
-        activePartyIndexes,
-        usedSwitchIndexes,
-        partyRequests,
-        activePartyIndexByRequest,
-        setChoice,
-        handleMove,
-        handleSwitch,
+        activeMoves, currentPokemonName, isForceSwitch, pendingTarget,
+        choiceError: turn.error, submitted, isFinished, canChoose, switchMenuVisible,
+        canCancelSwitch: manualSwitchSlot >= 0 && !isForceSwitch,
+        activePartyIndexes, switchSlots, partyRequests, activePartyIndexByRequest,
+        handleMove, handleTarget, handleSwitch, setManualSwitch,
+        retryAutomatic: automatic && turn.error ? () => void submit(automatic) : undefined,
     };
 }

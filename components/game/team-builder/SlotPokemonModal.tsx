@@ -33,7 +33,14 @@ function readPokemonSprite(pokemon: SelectablePokemon): string | undefined {
     return anyPoke.getSprites?.()?.front_default ?? anyPoke.sprites?.front_default;
 }
 
-export function SlotPokemonModal({
+export function SlotPokemonModal(props: SlotPokemonModalProps) {
+    const { pokemon, slotIndex } = props;
+    if (!pokemon || slotIndex === null) return null;
+    const key = [props.side, slotIndex, pokemon.id, ...props.currentMoves.map(move => move.id)].join("-");
+    return <SlotMoveEditor key={key} {...props} pokemon={pokemon} slotIndex={slotIndex} />;
+}
+
+function SlotMoveEditor({
     pokemon,
     slotIndex,
     side,
@@ -41,31 +48,15 @@ export function SlotPokemonModal({
     onClose,
     onRemove,
     onSaveMoves,
-}: SlotPokemonModalProps) {
-    const [movesList, setMovesList] = useState<PokemonMoveOption[]>([]);
-    const [loadingMoves, setLoadingMoves] = useState(false);
-    const [selectedMoveIds, setSelectedMoveIds] = useState<string[]>([]);
-
-    const summaryData = useMemo(
-        () => (pokemon ? extractSummary(pokemon) : { types: [], stats: [] }),
-        [pokemon]
-    );
+}: SlotPokemonModalProps & { pokemon: SelectablePokemon; slotIndex: number }) {
+    const [baseMoves] = useState(() => extractAvailableMoves(pokemon));
+    const [movesList, setMovesList] = useState(baseMoves);
+    const [loadingMoves, setLoadingMoves] = useState(baseMoves.length > 0);
+    const [selectedMoveIds, setSelectedMoveIds] = useState(() => resolveInitialMoveIds(baseMoves, currentMoves));
+    const summaryData = useMemo(() => extractSummary(pokemon), [pokemon]);
 
     useEffect(() => {
-        if (!pokemon || slotIndex === null) {
-            setMovesList([]);
-            setSelectedMoveIds([]);
-            setLoadingMoves(false);
-            return;
-        }
-
         let cancelled = false;
-        const baseMoves = extractAvailableMoves(pokemon);
-
-        setMovesList(baseMoves);
-        setSelectedMoveIds(resolveInitialMoveIds(baseMoves, currentMoves));
-        setLoadingMoves(baseMoves.length > 0);
-
         void enrichMovesWithApiDetails(baseMoves).then((enriched) => {
             if (cancelled) return;
             setMovesList(enriched);
@@ -76,9 +67,7 @@ export function SlotPokemonModal({
         return () => {
             cancelled = true;
         };
-    }, [pokemon, slotIndex, currentMoves]);
-
-    if (!pokemon || slotIndex === null) return null;
+    }, [baseMoves]);
 
     const spriteUrl = readPokemonSprite(pokemon);
     const chosenMoves = movesList.filter((move) => selectedMoveIds.includes(move.id));

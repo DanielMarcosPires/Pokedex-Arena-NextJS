@@ -1,37 +1,12 @@
 import type { Scene } from "@/game/engine/scene/Scene";
-import {
-    getBattleCanvasControlLayout,
-    getBattleCanvasSwitchLayout,
-    renderBattleScene,
-    type BattleSwitchOption,
-    type BattleWinnerSide,
-    type RenderedMoveEffect,
-} from "../../battle/BattleRenderer";
-import { renderBattleVignette } from "../../battle/BattleIntroVignette";
-import {
-    buildPokeballSlots,
-    getLeaderArtworkSrc,
-    INTRO_VIGNETTE_DURATION,
-} from "./state/types";
+import type { BattleSwitchOption, RenderedMoveEffect } from "../../battle/BattleRenderer";
+import { dispatchCanvasPointer, toCanvasCoords } from "../../battle/rendering/battleCanvasInput";
+import { buildSpriteEntries, buildSwitchOptions, renderBattleFrame } from "../../battle/rendering/battleFrame";
+import { buildPokeballSlots } from "./state/types";
 import { readChoosingInput } from "../emitBattleState/battleInput";
 import type { BattleMove } from "../../battle/BattleRules";
 import type { BattleCombatant, PartySlotSummary } from "../../battle/BattleStats";
-import { toFrontSpriteUrl } from "../../battle/spriteUtils";
 import { BattleSceneRequests } from "./requests/BattleSceneRequests";
-import { renderBattleVictoryVignette } from "../../battle/BattleVictoryVignette";
-
-interface RectBox {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-}
-
-interface AssetLoadEntry {
-    key: string;
-    src: string;
-    crossOrigin: string;
-}
 
 const EMPTY_MOVE_EFFECT: RenderedMoveEffect = {
     moveName: "",
@@ -158,60 +133,25 @@ function resolveEffect(effect: unknown): RenderedMoveEffect {
     };
 }
 
-function includesNumber(list: readonly number[], target: number): boolean {
-    for (let i = 0; i < list.length; i += 1) {
-        if (list[i] === target) {
-            return true;
-        }
-    }
-    return false;
-}
-
-function hasPendingSwitchIndex(
-    pendingList: unknown,
-    partyIndex: number
-): boolean {
-    if (!Array.isArray(pendingList)) {
-        return false;
-    }
-    for (let i = 0; i < pendingList.length; i += 1) {
-        const entry = pendingList[i];
-        if (isRecord(entry) && hasOwn(entry, "partyIndex")) {
-            if (readFiniteNumber(entry.partyIndex, -1) === partyIndex) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-function readRectBox(candidate: unknown): RectBox {
-    if (!isRecord(candidate)) {
-        return { x: 0, y: 0, width: 0, height: 0 };
-    }
-    return {
-        x: readFiniteNumber(candidate.x, 0),
-        y: readFiniteNumber(candidate.y, 0),
-        width: readFiniteNumber(candidate.width, 0),
-        height: readFiniteNumber(candidate.height, 0),
-    };
-}
-
 export class BattleScene extends BattleSceneRequests implements Scene {
     private pointerBound = false;
+    private lifecycle = 0;
 
     async init(): Promise<void> {
+        const lifecycle = ++this.lifecycle;
         this.resetBattleState();
         this.resetSequentialOnlineTurn();
         this.startBattleMusic();
 
         this.bindCanvasPointer();
-        await this.preloadBattleAssets();
+        await this.assets.loadImages(buildSpriteEntries(this.participants));
+        if (lifecycle !== this.lifecycle) return;
         await this.startSimulatorSession();
-        this.emitBattleState();
+        if (lifecycle === this.lifecycle) this.emitBattleState();
     }
 
     restart(): void {
+        if (this.remoteOpponent) return;
         this.simulator.stop();
         this.resetBattleState();
         this.resetSequentialOnlineTurn();
@@ -232,17 +172,7 @@ export class BattleScene extends BattleSceneRequests implements Scene {
             this.terrainElapsed += dt;
         }
 
-
         if (this.phase === "finished") {
-            const currentWinner: BattleWinnerSide =
-                this.winnerSide === "player" || this.winnerSide === "enemy"
-                    ? this.winnerSide
-                    : "none";
-            const reconciledWinner = this.resolveBattleWinnerSide(currentWinner);
-            if (reconciledWinner !== "none" && reconciledWinner !== currentWinner) {
-                this.winnerSide = reconciledWinner;
-                this.emitBattleState();
-            }
             this.victoryElapsed += dt;
             return;
         }
@@ -268,64 +198,20 @@ export class BattleScene extends BattleSceneRequests implements Scene {
     }
 
     private buildSwitchOptions(): BattleSwitchOption[] {
-        const options: BattleSwitchOption[] = [];
-        const party = Array.isArray(this.playerParty) ? this.playerParty : [];
-        const activeIndexes = Array.isArray(this.activePlayerIndexes)
-            ? this.activePlayerIndexes
-            : [];
-
-        for (let partyIndex = 0; partyIndex < party.length; partyIndex += 1) {
-            const member = resolveCombatant(party[partyIndex]);
-            const isActive = includesNumber(activeIndexes, partyIndex);
-            const fainted = member.currentHp <= 0;
-            const alreadyPending = hasPendingSwitchIndex(
-                this.pendingPlayerSwitches,
-                partyIndex
-            );
-
-            options.push({
-                partyIndex,
-                name: member.name,
-                hp: member.currentHp,
-                maxHp: member.maxHp,
-                fainted,
-                active: isActive,
-                disabled: isActive || fainted || alreadyPending,
-            });
-        }
-
-        return options;
+        return buildSwitchOptions(this.playerParty, new Set(this.activePlayerIndexes), this.switchSlots);
     }
 
     private canCancelCurrentSwitch(): boolean {
-        const choosing = resolveCombatant(this.choosingPokemon);
-        return this.phase === "switching" && choosing.currentHp > 0;
+        return this.phase === "switching" && !this.needsForcedSwitch();
     }
 
-    private resolveAliveFeaturedIndex(
-        party: readonly BattleCombatant[],
-        preferredIndex: number
-    ): number {
-        const safePreferred = Math.max(0, readFiniteNumber(preferredIndex, 0));
-        if (!Array.isArray(party) || party.length === 0) {
-            return safePreferred;
-        }
-
-        if (safePreferred < party.length) {
-            const preferred = resolveCombatant(party[safePreferred]);
-            if (preferred.currentHp > 0) {
-                return safePreferred;
-            }
-        }
-
-        for (let i = 0; i < party.length; i += 1) {
-            const member = resolveCombatant(party[i]);
-            if (member.currentHp > 0) {
-                return i;
-            }
-        }
-
-        return safePreferred < party.length ? safePreferred : 0;
+    private get participants() {
+        return {
+            ownParty: this.playerParty,
+            enemyParty: this.enemyParty,
+            ownName: this.playerLabel,
+            enemyName: this.enemyLabel,
+        };
     }
 
     render(ctx: CanvasRenderingContext2D): void {
@@ -361,14 +247,13 @@ export class BattleScene extends BattleSceneRequests implements Scene {
         const resolvedPlayerSecond = resolveCombatant(this.playerSecond);
         const resolvedEnemySecond = resolveCombatant(this.enemySecond);
 
-        renderBattleScene(
+        renderBattleFrame(
             ctx,
             this.engine,
             this.assets,
             {
                 width: ctx.canvas.width,
                 height: ctx.canvas.height,
-
 
                 currentTurn: this.currentTurn,
                 activeTerrain: this.activeTerrain,
@@ -388,7 +273,6 @@ export class BattleScene extends BattleSceneRequests implements Scene {
                 activePlayerSecondIndex: rawPlayerSecond >= 0 ? rawPlayerSecond : -1,
                 activeEnemySecondIndex: rawEnemySecond >= 0 ? rawEnemySecond : -1,
                 isDoubles: this.ruleset.format === "doubles",
-                isGuestControl: false,
                 targetOptions: this.targetOptions,
                 switchOptions,
                 canCancelSwitch,
@@ -408,85 +292,14 @@ export class BattleScene extends BattleSceneRequests implements Scene {
                     this.winnerSide === "player" || this.winnerSide === "enemy"
                         ? this.winnerSide
                         : "none",
-                controlsLocked: false,
+                controlsLocked: this.remoteOpponent && (this.phase === "executing" || this.phase === "finished"),
             },
-            playerPokeballs,
-            enemyPokeballs
+            this.participants
         );
-
-        if (this.introTimer > 0) {
-            const elapsed = INTRO_VIGNETTE_DURATION - this.introTimer;
-            const firstPlayer =
-                Array.isArray(this.playerParty) && this.playerParty.length > 0
-                    ? this.playerParty[0]
-                    : createEmptyCombatant();
-            const firstEnemy =
-                Array.isArray(this.enemyParty) && this.enemyParty.length > 0
-                    ? this.enemyParty[0]
-                    : createEmptyCombatant();
-            renderBattleVignette(ctx, this.assets, {
-                width: ctx.canvas.width,
-                height: ctx.canvas.height,
-                elapsed,
-                duration: INTRO_VIGNETTE_DURATION,
-                playerLeader: resolveCombatant(firstPlayer),
-                enemyLeader: resolveCombatant(firstEnemy),
-                playerLabel: this.playerLabel,
-                enemyLabel: this.enemyLabel,
-            });
-        }
-
-        if (this.phase === "finished") {
-            const currentWinner: BattleWinnerSide =
-                this.winnerSide === "player" || this.winnerSide === "enemy"
-                    ? this.winnerSide
-                    : "none";
-            const reconciledWinner = this.resolveBattleWinnerSide(currentWinner);
-            if (reconciledWinner !== "none") {
-                const isPlayerWin = reconciledWinner === "player";
-                const aliveIndex = isPlayerWin
-                    ? this.resolveAliveFeaturedIndex(
-                        this.playerParty,
-                        this.activePlayerIndex
-                    )
-                    : this.resolveAliveFeaturedIndex(
-                        this.enemyParty,
-                        this.activeEnemyIndex
-                    );
-
-                const partyList = isPlayerWin ? this.playerParty : this.enemyParty;
-                const partyCandidate =
-                    Array.isArray(partyList) &&
-                        aliveIndex >= 0 &&
-                        aliveIndex < partyList.length
-                        ? partyList[aliveIndex]
-                        : null;
-                const fallbackCandidate = isPlayerWin
-                    ? resolvedPlayer
-                    : resolvedEnemy;
-                const featuredPokemon = resolveCombatant(
-                    partyCandidate !== null ? partyCandidate : fallbackCandidate
-                );
-
-                renderBattleVictoryVignette(ctx, this.assets, {
-                    width: ctx.canvas.width,
-                    height: ctx.canvas.height,
-                    elapsed: this.victoryElapsed,
-                    winnerLabel: isPlayerWin ? this.playerLabel : this.enemyLabel,
-                    winnerSide: reconciledWinner,
-                    featuredPokemon,
-                    primaryImageKey: isPlayerWin
-                        ? "vignette_player_leader"
-                        : "vignette_enemy_leader",
-                    fallbackImageKey: isPlayerWin
-                        ? `player_${aliveIndex}`
-                        : `enemy_${aliveIndex}`,
-                });
-            }
-        }
     }
 
     destroy(): void {
+        this.lifecycle++;
         this.unbindCanvasPointer();
         this.music.destroy();
         this.simulator.stop();
@@ -519,59 +332,6 @@ export class BattleScene extends BattleSceneRequests implements Scene {
         this.pointerBound = false;
     }
 
-    private pushAssetEntry(
-        entries: AssetLoadEntry[],
-        key: string,
-        rawSrc: unknown
-    ): void {
-        const cleanSrc = readNonEmptyString(rawSrc, "");
-        if (cleanSrc.length === 0) {
-            return;
-        }
-        entries.push({
-            key,
-            src: cleanSrc,
-            crossOrigin: "anonymous",
-        });
-    }
-
-    private async preloadBattleAssets(): Promise<void> {
-        const entries: AssetLoadEntry[] = [];
-        const players = Array.isArray(this.playerParty) ? this.playerParty : [];
-        const enemies = Array.isArray(this.enemyParty) ? this.enemyParty : [];
-
-        for (let i = 0; i < players.length; i += 1) {
-            const p = resolveCombatant(players[i]);
-            this.pushAssetEntry(entries, `player_${i}`, p.spriteUrl);
-        }
-
-        for (let i = 0; i < enemies.length; i += 1) {
-            const e = resolveCombatant(enemies[i]);
-            this.pushAssetEntry(entries, `enemy_${i}`, toFrontSpriteUrl(e.spriteUrl));
-        }
-
-        const firstPlayer =
-            players.length > 0 ? resolveCombatant(players[0]) : createEmptyCombatant();
-        const firstEnemy =
-            enemies.length > 0 ? resolveCombatant(enemies[0]) : createEmptyCombatant();
-
-        const playerLeaderRaw =
-            firstPlayer.name.length > 0
-                ? getLeaderArtworkSrc(firstPlayer) || firstPlayer.spriteUrl
-                : "";
-        const enemyLeaderRaw =
-            firstEnemy.name.length > 0
-                ? toFrontSpriteUrl(
-                    getLeaderArtworkSrc(firstEnemy) || firstEnemy.spriteUrl
-                )
-                : "";
-
-        this.pushAssetEntry(entries, "vignette_player_leader", playerLeaderRaw);
-        this.pushAssetEntry(entries, "vignette_enemy_leader", enemyLeaderRaw);
-
-        await this.assets.loadImages(entries);
-    }
-
     private async startSimulatorSession(): Promise<void> {
         await this.simulator.start(
             this.ruleset,
@@ -589,148 +349,36 @@ export class BattleScene extends BattleSceneRequests implements Scene {
         );
     }
 
-    private isPointInRect(x: number, y: number, rect: RectBox): boolean {
-        return (
-            x >= rect.x &&
-            x <= rect.x + rect.width &&
-            y >= rect.y &&
-            y <= rect.y + rect.height
-        );
-    }
-
-    private handleSwitchClick(
-        canvas: HTMLCanvasElement,
-        x: number,
-        y: number
-    ): void {
-        const options = this.buildSwitchOptions();
-        const canCancel = this.canCancelCurrentSwitch();
-        const switchLayout = getBattleCanvasSwitchLayout(
-            canvas.width,
-            canvas.height,
-            options.length,
-            canCancel
-        );
-
-        const optionRects = Array.isArray(switchLayout.optionRects)
-            ? switchLayout.optionRects
-            : [];
-        for (let i = 0; i < optionRects.length; i += 1) {
-            const optRect = readRectBox(optionRects[i]);
-            if (this.isPointInRect(x, y, optRect) && i < options.length) {
-                const chosen = options[i];
-                if (!chosen.disabled) {
-                    this.switchPlayerPokemon(chosen.partyIndex);
-                }
-                return;
-            }
-        }
-
-        const cancelRect = readRectBox(switchLayout.cancelRect);
-        if (
-            cancelRect.width > 0 &&
-            cancelRect.height > 0 &&
-            this.isPointInRect(x, y, cancelRect)
-        ) {
-            this.cancelPlayerSwitch();
-        }
-    }
-
-    private handleActionClick(
-        canvas: HTMLCanvasElement,
-        x: number,
-        y: number
-    ): void {
-        const moveCount = Array.isArray(this.displayedMoves)
-            ? this.displayedMoves.length
-            : 0;
-        const layout = getBattleCanvasControlLayout(
-            canvas.width,
-            canvas.height,
-            moveCount,
-            this.phase
-        );
-
-        const moveRects = Array.isArray(layout.moveRects)
-            ? layout.moveRects
-            : [];
-        for (let i = 0; i < moveRects.length; i += 1) {
-            const moveRect = readRectBox(moveRects[i]);
-            if (this.isPointInRect(x, y, moveRect)) {
-                this.selectMove(i);
-                return;
-            }
-        }
-
-        const switchRect = readRectBox(layout.switchRect);
-        if (
-            switchRect.width > 0 &&
-            switchRect.height > 0 &&
-            this.isPointInRect(x, y, switchRect)
-        ) {
-            this.requestPlayerSwitch();
-            return;
-        }
-
-        const restartRect = readRectBox(layout.restartRect);
-        if (
-            restartRect.width > 0 &&
-            restartRect.height > 0 &&
-            this.phase === "finished" &&
-            this.isPointInRect(x, y, restartRect)
-        ) {
-            this.restart();
-        }
-    }
-
     private handleCanvasPointer = (event: PointerEvent): void => {
-        if (!event.isPrimary || event.button !== 0) return;
+        if (!event.isPrimary || event.button !== 0 || this.introTimer > 0) return;
         if (event.cancelable) event.preventDefault();
-        if (this.phase === "executing") return;
-
-        const target = event.currentTarget;
-        if (!(target instanceof HTMLCanvasElement)) {
-            return;
-        }
-
-        const rect = target.getBoundingClientRect();
-        if (target.width <= 0 || target.height <= 0) {
-            return;
-        }
-
-        const scale = Math.min(
-            rect.width / target.width,
-            rect.height / target.height
+        const canvas = event.currentTarget;
+        if (!(canvas instanceof HTMLCanvasElement)) return;
+        const position = toCanvasCoords(
+            event.clientX, event.clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height
         );
-        if (scale <= 0 || !Number.isFinite(scale)) {
-            return;
-        }
-
-        const renderedWidth = target.width * scale;
-        const renderedHeight = target.height * scale;
-        const offsetX = (rect.width - renderedWidth) / 2;
-        const offsetY = (rect.height - renderedHeight) / 2;
-        const localX = event.clientX - rect.left - offsetX;
-        const localY = event.clientY - rect.top - offsetY;
-
-        if (
-            localX < 0 ||
-            localX > renderedWidth ||
-            localY < 0 ||
-            localY > renderedHeight
-        ) {
-            return;
-        }
-
-        const x = localX / scale;
-        const y = localY / scale;
-
-        if (this.phase === "switching") {
-            this.handleSwitchClick(target, x, y);
-            return;
-        }
-
-        this.handleActionClick(target, x, y);
+        if (!position) return;
+        dispatchCanvasPointer({
+            ...position,
+            canvasWidth: canvas.width,
+            canvasHeight: canvas.height,
+            renderState: {
+                phase: this.phase,
+                moves: this.displayedMoves,
+                targetOptions: this.targetOptions,
+                switchOptions: this.phase === "switching" ? this.buildSwitchOptions() : [],
+                canCancelSwitch: this.canCancelCurrentSwitch(),
+            },
+            controls: {
+                locked: this.remoteOpponent && this.phase === "finished",
+                onSelectMove: index => this.selectMove(index),
+                onSelectTarget: index => this.selectMove(index),
+                onRequestSwitch: () => this.requestPlayerSwitch(),
+                onSelectSwitch: index => this.switchPlayerPokemon(index),
+                onCancelSwitch: () => this.cancelPlayerSwitch(),
+                onRestart: () => this.restart(),
+            },
+        });
     };
 }
 

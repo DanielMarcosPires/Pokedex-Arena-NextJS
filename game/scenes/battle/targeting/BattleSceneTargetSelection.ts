@@ -1,19 +1,8 @@
+import { battlePrompts } from "../../../battle/turn/battlePrompts";
+import { resolveTargets, type ActiveSlot } from "../../../battle/turn/targetSlots";
+import { isLockedMoveRequest } from "../../../battle/turn/requestChoices";
 import { BattleSceneProtocol } from "../protocol/BattleSceneProtocol";
-import type { BattleSide } from "../../../battle/BattleRenderer";
 import type { BattleCombatant } from "../../../battle/BattleStats";
-
-interface ActiveSlotEntry {
-    slot: number;
-    partyIndex: number;
-    name: string;
-}
-
-interface CandidateTarget {
-    loc: number;
-    name: string;
-    side: BattleSide;
-    partyIndex: number;
-}
 
 function readNonEmptyStr(value: unknown, fallback: string): string {
     if (typeof value !== "string") {
@@ -21,20 +10,6 @@ function readNonEmptyStr(value: unknown, fallback: string): string {
     }
     const clean = value.trim();
     return clean.length > 0 ? clean : fallback;
-}
-
-function isSelfOrAllTarget(targetCode: string): boolean {
-    const normalized = readNonEmptyStr(targetCode, "").toLowerCase();
-    return (
-        normalized === "self" ||
-        normalized === "all" ||
-        normalized === "alladjacent" ||
-        normalized === "alladjacentfoes" ||
-        normalized === "foeside" ||
-        normalized === "allyside" ||
-        normalized === "allyteam" ||
-        normalized === "randomnormal"
-    );
 }
 
 export abstract class BattleSceneTargetSelection extends BattleSceneProtocol {
@@ -58,6 +33,8 @@ export abstract class BattleSceneTargetSelection extends BattleSceneProtocol {
             ? slotRequest.moves
             : [];
 
+        if (isLockedMoveRequest(slotMoves)) return false;
+
         const rawTargetFromRequest =
             moveIndex >= 0 && moveIndex < slotMoves.length
                 ? readNonEmptyStr(slotMoves[moveIndex].target, "")
@@ -74,10 +51,6 @@ export abstract class BattleSceneTargetSelection extends BattleSceneProtocol {
         const rawTarget =
             rawTargetFromRequest.length > 0 ? rawTargetFromRequest : rawTargetFromMove;
 
-        if (isSelfOrAllTarget(rawTarget)) {
-            return false;
-        }
-
         const moveTarget = rawTarget.length > 0 ? rawTarget : "normal";
         const allies = this.getAliveSlots(
             this.playerParty,
@@ -87,7 +60,7 @@ export abstract class BattleSceneTargetSelection extends BattleSceneProtocol {
             this.enemyParty,
             false
         );
-        const targets = this.buildTargetsForMove(
+        const targets = resolveTargets(
             moveTarget,
             this.currentRequestSlot,
             allies,
@@ -98,27 +71,9 @@ export abstract class BattleSceneTargetSelection extends BattleSceneProtocol {
             return false;
         }
 
-        const nextTargetOptions: Array<{
-            choice: string;
-            name: string;
-            side: BattleSide;
-            partyIndex: number;
-        }> = [];
-
-        for (let i = 0; i < targets.length; i += 1) {
-            const candidate = targets[i];
-            nextTargetOptions.push({
-                choice:
-                    candidate.loc > 0
-                        ? `+${candidate.loc}`
-                        : String(candidate.loc),
-                name: candidate.name,
-                side: candidate.side,
-                partyIndex: candidate.partyIndex,
-            });
-        }
-
-        this.targetOptions = nextTargetOptions;
+        this.targetOptions = targets.map(({ choice, label, side, partyIndex }) => ({
+            choice: String(choice), name: label, side, partyIndex,
+        }));
         this.targetingMoveSlot = moveIndex;
         this.phase = "targeting";
         this.selectedMoveIndex = 0;
@@ -127,7 +82,7 @@ export abstract class BattleSceneTargetSelection extends BattleSceneProtocol {
             moveIndex >= 0 && moveIndex < chooserMoves.length
                 ? readNonEmptyStr(chooserMoves[moveIndex].name, "o golpe")
                 : "o golpe";
-        this.statusMessage = `Escolha o alvo para ${moveDisplayName}.`;
+        this.statusMessage = battlePrompts.target(moveDisplayName);
         this.emitBattleState();
         return true;
     }
@@ -135,7 +90,7 @@ export abstract class BattleSceneTargetSelection extends BattleSceneProtocol {
     private getAliveSlots(
         party: readonly BattleCombatant[],
         isPlayerSide: boolean
-    ): ActiveSlotEntry[] {
+    ): ActiveSlot[] {
         const activeIndexes = isPlayerSide
             ? [
                 this.activePlayerIndex,
@@ -146,7 +101,7 @@ export abstract class BattleSceneTargetSelection extends BattleSceneProtocol {
                 this.activeEnemySecondIndex,
             ];
 
-        const entries: ActiveSlotEntry[] = [];
+        const entries: ActiveSlot[] = [];
         const usedIndexes = new Set<number>();
 
         activeIndexes.forEach((partyIndex, slot) => {
@@ -178,55 +133,5 @@ export abstract class BattleSceneTargetSelection extends BattleSceneProtocol {
         });
 
         return entries;
-    }
-
-    private buildTargetsForMove(
-        moveTarget: string,
-        actorSlot: number,
-        allies: readonly ActiveSlotEntry[],
-        foes: readonly ActiveSlotEntry[]
-    ): CandidateTarget[] {
-        const foeTargets: CandidateTarget[] = foes.map(
-            (foe) => ({
-                loc: foe.slot + 1,
-                name: foe.name,
-                side: "enemy",
-                partyIndex: foe.partyIndex,
-            })
-        );
-
-        const allyTargets: CandidateTarget[] = allies.map(
-            (ally) => ({
-                loc: -(ally.slot + 1),
-                name: ally.name,
-                side: "player",
-                partyIndex: ally.partyIndex,
-            })
-        );
-
-        const otherAllyTargets = allyTargets.filter(
-            (ally) => ally.loc !== -(actorSlot + 1)
-        );
-
-        switch (moveTarget.toLowerCase()) {
-            case "normal":
-            case "any":
-                return [
-                    ...foeTargets,
-                    ...otherAllyTargets,
-                ];
-
-            case "adjacentfoe":
-                return foeTargets;
-
-            case "adjacentally":
-                return otherAllyTargets;
-
-            case "adjacentallyorself":
-                return allyTargets;
-
-            default:
-                return [];
-        }
     }
 }
