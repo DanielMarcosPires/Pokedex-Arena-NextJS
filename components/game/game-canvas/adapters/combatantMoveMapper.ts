@@ -1,3 +1,4 @@
+import { getBattleMoveForGeneration } from "@/game/battle/simulator/pokemonShowdownDex";
 import type { toBattleCombatant } from "@/game/battle/BattleAdapter";
 import {
     EMPTY_KNOWN_MOVE,
@@ -500,6 +501,9 @@ export function applyChosenMovesToCombatant(
 
     return {
         ...combatant,
-        moves: deduplicateMoves(safeMoves, MAX_COMBATANT_MOVES),
+        moves: [getBattleMoveForGeneration(9, {
+            id: "struggle", move: "Struggle", pp: 1, maxpp: 1,
+            target: "randomNormal", disabled: false,
+        })],
     };
 }
