@@ -42,7 +42,7 @@ export function BattleArenaStage({
                     {title}
                 </span>
                 <div className="flex items-center gap-2">
-                    {room && (
+                    {/* {room && (
                         <button
                             type="button"
                             onClick={room.onLeave}
@@ -50,14 +50,14 @@ export function BattleArenaStage({
                         >
                             Sair da sala
                         </button>
-                    )}
-                    <button
+                    )} */}
+                    {/* <button
                         type="button"
                         onClick={onBack}
                         className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-700"
                     >
                         {backLabel}
-                    </button>
+                    </button> */}
                 </div>
             </div>
             {room?.error && (
