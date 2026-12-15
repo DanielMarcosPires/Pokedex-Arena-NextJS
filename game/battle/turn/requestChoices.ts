@@ -81,7 +81,8 @@ export function availableSwitches(
     const slot = choices.findIndex(choice => !choice);
     const kind = getRequestKind(request);
     if (slot < 0 || (kind !== "move" && kind !== "switch")) return options;
-    if (kind === "move" && request.active?.[slot]?.trapped) return options;
+    const active = request.active?.[slot];
+    if (kind === "move" && (active?.trapped || isLockedMoveRequest(active?.moves ?? []))) return options;
     const used = new Set(getUsedSwitchIndexes(choices));
     request.side?.pokemon?.forEach((member, index) => {
         if (member.active || used.has(index) || !isRequestMemberAvailable(member.condition)) return;
