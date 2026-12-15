@@ -297,7 +297,7 @@ test("the guest uses the same arena markup as the owner, with local sides swappe
     const room = { onLeave() {}, error: "" };
     const owner = renderToStaticMarkup(createElement(BattleArenaStage, {
         canvasRef: { current: null }, room, loading: true, onBack() {},
-        hud: { playerParty: enemyParty, enemyParty: playerParty, playerActiveIndexes: [1, 0], enemyActiveIndexes: [0, 1] },
+        hud: { ...INITIAL_HUD, playerParty: enemyParty, enemyParty: playerParty, playerActiveIndexes: [1, 0], enemyActiveIndexes: [0, 1] },
     }));
     const guest = renderToStaticMarkup(createElement(OnlineBattleView, {
         battleState: { ...INITIAL_HUD, playerParty, enemyParty, playerActiveIndexes: [0, 1], enemyActiveIndexes: [1, 0] },
