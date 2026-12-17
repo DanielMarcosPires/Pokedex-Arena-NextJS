@@ -14,9 +14,13 @@ export const LEARNING_METHOD_OPTIONS = [
     { id: "egg", label: "Egg Move" },
     { id: "evolution", label: "Evolução" },
     { id: "event", label: "Evento" },
-    { id: "special", label: "Especial" },
-    { id: "machine", label: "Máquina não identificada" },
-    { id: "unknown", label: "Sem classificação" },
+    { id: "reminder", label: "Reaprendizado" },
+    { id: "train", label: "Treinamento" },
+    { id: "form-change", label: "Mudança de forma" },
+    { id: "colosseum-purification", label: "Purificação (Colosseum)" },
+    { id: "xd-shadow", label: "Pokémon Shadow (XD)" },
+    { id: "xd-purification", label: "Purificação (XD)" },
+    { id: "zygarde-cube", label: "Cubo Zygarde" },
 ] as const;
 
 export type LearningMethod = typeof LEARNING_METHOD_OPTIONS[number]["id"];
@@ -59,9 +63,8 @@ function classifyMethod(
     switch (method) {
         case "machine": {
             const machines = machineGroups.get(versionGroup);
-            const types = MACHINE_TYPES.filter(type => machines?.get(type)?.has(moveKey(name)));
-            // Missing records must not turn into a guessed TM or HM.
-            return types.length > 0 ? types : ["machine"];
+            // Unresolved machines get no badge, rather than a guessed TM/HM/TR.
+            return MACHINE_TYPES.filter(type => machines?.get(type)?.has(moveKey(name)));
         }
         case "level-up":
         case "tutor":
@@ -80,9 +83,9 @@ function classifyMethod(
         case "zygarde-cube":
         case "train":
         case "reminder":
-            return ["special"];
+            return [method];
         default:
-            return ["unknown"];
+            return [];
     }
 }
 
@@ -112,19 +115,18 @@ export function classifyMoveLearningSources(
     });
 }
 
-const UNCLASSIFIED: readonly MoveLearningSource[] = [
-    { method: "unknown", generations: [] },
-];
+const NO_LEARNING_SOURCES: readonly MoveLearningSource[] = [];
+const KNOWN_LEARNING_METHODS = new Set<string>(LEARNING_METHOD_OPTIONS.map(option => option.id));
 
 export function learningSourcesForGeneration(
     sources: readonly MoveLearningSource[] | undefined,
     generation: number
 ): readonly MoveLearningSource[] {
-    const eligible = (sources ?? []).flatMap(source => {
+    return (sources ?? []).flatMap(source => {
+        if (!KNOWN_LEARNING_METHODS.has(source.method)) return [];
         const generations = source.generations.filter(sourceGeneration => sourceGeneration <= generation);
         return generations.length > 0 ? [{ ...source, generations }] : [];
     });
-    return eligible.length > 0 ? eligible : UNCLASSIFIED;
 }
 
 export function buildMoveLearningIndex(
@@ -141,7 +143,7 @@ export function getMoveLearningSources(
     index: ReadonlyMap<string, readonly MoveLearningSource[]>,
     name: string
 ): readonly MoveLearningSource[] {
-    return index.get(moveKey(name)) ?? UNCLASSIFIED;
+    return index.get(moveKey(name)) ?? NO_LEARNING_SOURCES;
 }
 
 export function filterMoveCatalog<T extends { name: string; id: string }>(

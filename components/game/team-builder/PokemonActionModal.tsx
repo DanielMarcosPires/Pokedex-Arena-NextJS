@@ -530,8 +530,9 @@ function MoveCatalogSection({
                             <option value="all">Todos ({totalMoves})</option>
                             {LEARNING_METHOD_OPTIONS.map(({ id, label }) => {
                                 const count = learningCounts.get(id) ?? 0;
+                                if (count === 0 && learningFilter !== id) return null;
                                 return (
-                                    <option key={id} value={id} disabled={count === 0 && learningFilter !== id}>
+                                    <option key={id} value={id}>
                                         {label} ({count})
                                     </option>
                                 );

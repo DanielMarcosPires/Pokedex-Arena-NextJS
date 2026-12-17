@@ -7,6 +7,8 @@ import {
     filterMoveCatalog,
     getMoveLearningSources,
     learningSourcesForGeneration,
+    LEARNING_METHOD_OPTIONS,
+    type MoveLearningSource,
 } from "../game/pokemon/moveLearningMethods.ts";
 
 function detail(version: string, method = "machine", level = 0): PokeApiMoveVersionDetail {
@@ -69,30 +71,50 @@ test("multiple methods survive normalization and future generations do not leak"
     ]);
 });
 
-test("unknown machines are not mislabeled and unknown records remain visible", () => {
-    assert.deepEqual(classifyMoveLearningSources("not-a-known-move", [detail("x-y")]), [
-        { method: "machine", generations: [6] },
-    ]);
+test("unknown methods and machines have no generic badge", () => {
+    assert.deepEqual(classifyMoveLearningSources("not-a-known-move", [detail("x-y")]), []);
     assert.deepEqual(classifyMoveLearningSources("surf", [detail("unrecognized-version")]), []);
-    assert.deepEqual(learningSourcesForGeneration(undefined, 9), [
-        { method: "unknown", generations: [] },
-    ]);
+    assert.deepEqual(classifyMoveLearningSources("surf", [
+        detail("scarlet-violet", "unrecognized-method"),
+        detail("scarlet-violet"),
+    ]), [{ method: "tm", generations: [9] }]);
+    assert.deepEqual(learningSourcesForGeneration(undefined, 9), []);
     assert.deepEqual(learningSourcesForGeneration(
         classifyMoveLearningSources("surf", [detail("scarlet-violet")]), 8
-    ), [{ method: "unknown", generations: [] }]);
+    ), []);
+    // Ignore stale generic tags from before the classifier was updated.
+    assert.deepEqual(learningSourcesForGeneration([
+        { method: "special", generations: [9] },
+        { method: "machine", generations: [9] },
+        { method: "unknown", generations: [9] },
+        { method: "tm", generations: [9] },
+    ] as MoveLearningSource[], 9), [{ method: "tm", generations: [9] }]);
+    assert.equal(LEARNING_METHOD_OPTIONS.some(({ id }) => ["special", "machine", "unknown"].includes(id)), false);
 });
 
-test("classification keeps special acquisition methods distinct", () => {
+test("classification keeps each identified acquisition method distinct", () => {
     assert.deepEqual(classifyMoveLearningSources("surf", [
         detail("yellow", "stadium-surfing-pikachu"),
         detail("x-y", "egg"),
         detail("sun-moon", "form-change"),
         detail("scarlet-violet", "evolution"),
+        detail("legends-za", "reminder"),
+        detail("legends-arceus", "train"),
+        detail("colosseum", "colosseum-purification"),
+        detail("xd", "xd-shadow"),
+        detail("xd", "xd-purification"),
+        detail("sun-moon", "zygarde-cube"),
     ]), [
         { method: "egg", generations: [6] },
         { method: "evolution", generations: [9] },
         { method: "event", generations: [1] },
-        { method: "special", generations: [7] },
+        { method: "reminder", generations: [9] },
+        { method: "train", generations: [8] },
+        { method: "form-change", generations: [7] },
+        { method: "colosseum-purification", generations: [3] },
+        { method: "xd-shadow", generations: [3] },
+        { method: "xd-purification", generations: [3] },
+        { method: "zygarde-cube", generations: [7] },
     ]);
 });
 
@@ -112,7 +134,10 @@ test("the method filter combines with search and never adds moves or duplicates 
     assert.deepEqual(filterMoveCatalog(moves, index, "tm", "  SURF "), [surf]);
     assert.deepEqual(filterMoveCatalog(moves, index, "tm", "fly"), [fly]);
     assert.deepEqual(filterMoveCatalog(moves, index, "tm", "protect"), []);
-    assert.deepEqual(filterMoveCatalog(moves, index, "unknown", ""), [tackle]);
+    assert.deepEqual(getMoveLearningSources(index, "tackle"), []);
+    assert.deepEqual(getMoveLearningSources(index, "missing"), []);
+    assert.deepEqual(filterMoveCatalog(moves, index, "all", "tackle"), [tackle]);
+    assert.deepEqual(filterMoveCatalog(moves, index, "reminder", ""), []);
     const otherSpecies = buildMoveLearningIndex([
         { ...surf, learningSources: classifyMoveLearningSources("surf", [detail("x-y", "tutor")]) },
     ], 9);
