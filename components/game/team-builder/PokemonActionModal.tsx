@@ -23,6 +23,11 @@ import {
 } from "./typescript/pokemonModalHelpers";
 import type { PokemonStats } from "@/game/pokemon/Pokemon";
 import {
+    filterMovesByTerrain,
+    TERRAIN_FILTER_OPTIONS,
+    type TerrainFilter,
+} from "@/game/battle/simulator/moveTerrain";
+import {
     buildMoveLearningIndex,
     filterMoveCatalog,
     getMoveLearningSources,
@@ -483,6 +488,7 @@ function MoveCatalogSection({
     groupBy,
     search,
     learningFilter,
+    terrainFilter,
     learningIndex,
     learningCounts,
     totalMoves,
@@ -490,6 +496,7 @@ function MoveCatalogSection({
     selectedSet,
     onSelectGroup,
     onSelectLearningFilter,
+    onSelectTerrainFilter,
     onSearchChange,
     onToggleMove,
 }: {
@@ -498,6 +505,7 @@ function MoveCatalogSection({
     groupBy: GroupByMode;
     search: string;
     learningFilter: LearningMethodFilter;
+    terrainFilter: TerrainFilter;
     learningIndex: ReadonlyMap<string, readonly MoveLearningSource[]>;
     learningCounts: ReadonlyMap<LearningMethod, number>;
     totalMoves: number;
@@ -505,6 +513,7 @@ function MoveCatalogSection({
     selectedSet: Set<string>;
     onSelectGroup: (mode: GroupByMode) => void;
     onSelectLearningFilter: (method: LearningMethodFilter) => void;
+    onSelectTerrainFilter: (filter: TerrainFilter) => void;
     onSearchChange: (value: string) => void;
     onToggleMove: (id: string) => void;
 }) {
@@ -519,7 +528,7 @@ function MoveCatalogSection({
     return (
         <section aria-label="Lista de golpes disponíveis">
             <div className="mb-4 space-y-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-3">
                     <label className="flex min-w-0 flex-col gap-1.5 text-sm font-semibold text-slate-300">
                         Método de aprendizado
                         <select
@@ -548,6 +557,18 @@ function MoveCatalogSection({
                             placeholder="Nome do golpe..."
                             className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3.5 py-2.5 text-sm font-normal text-white placeholder-slate-400 outline-none focus:border-sky-400"
                         />
+                    </label>
+                    <label className="flex min-w-0 flex-col gap-1.5 text-sm font-semibold text-slate-300">
+                        Efeito no terreno
+                        <select
+                            value={terrainFilter}
+                            onChange={(event) => onSelectTerrainFilter(event.target.value as TerrainFilter)}
+                            className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3.5 py-2.5 text-sm font-normal text-white outline-none focus:border-sky-400"
+                        >
+                            {TERRAIN_FILTER_OPTIONS.map(({ id, label }) => (
+                                <option key={id} value={id}>{label}</option>
+                            ))}
+                        </select>
                     </label>
                 </div>
                 <p className="text-xs text-slate-400">
@@ -582,6 +603,7 @@ function MoveCatalogSection({
                         onClick={() => {
                             onSearchChange("");
                             onSelectLearningFilter("all");
+                            onSelectTerrainFilter("all");
                         }}
                         className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-semibold text-slate-300 hover:bg-slate-700"
                     >
@@ -649,6 +671,7 @@ function PokemonMoveEditor({
     const [search, setSearch] = useState("");
     const [groupBy, setGroupBy] = useState<GroupByMode>("elementType");
     const [learningFilter, setLearningFilter] = useState<LearningMethodFilter>("all");
+    const [terrainFilter, setTerrainFilter] = useState<TerrainFilter>("all");
     const [pendingMove, setPendingMove] = useState<PokemonMoveOption>(EMPTY_MOVE_SLOT);
     const [movesError, setMovesError] = useState("");
     const [movesLoading, setMovesLoading] = useState(true);
@@ -742,8 +765,15 @@ function PokemonMoveEditor({
     }, [movesList, learningIndex]);
 
     const grouped = useMemo(
-        () => buildGroups(filterMoveCatalog(movesList, learningIndex, learningFilter, search), groupBy),
-        [movesList, learningIndex, learningFilter, search, groupBy]
+        () => buildGroups(
+            filterMovesByTerrain(
+                filterMoveCatalog(movesList, learningIndex, learningFilter, search),
+                generation,
+                terrainFilter
+            ),
+            groupBy
+        ),
+        [movesList, learningIndex, learningFilter, search, generation, terrainFilter, groupBy]
     );
 
     const selectedSet = useMemo(() => {
@@ -961,6 +991,7 @@ function PokemonMoveEditor({
                     groupBy={groupBy}
                     search={search}
                     learningFilter={learningFilter}
+                    terrainFilter={terrainFilter}
                     learningIndex={learningIndex}
                     learningCounts={learningCounts}
                     totalMoves={movesList.length}
@@ -968,6 +999,7 @@ function PokemonMoveEditor({
                     selectedSet={selectedSet}
                     onSelectGroup={setGroupBy}
                     onSelectLearningFilter={setLearningFilter}
+                    onSelectTerrainFilter={setTerrainFilter}
                     onSearchChange={setSearch}
                     onToggleMove={handleMoveCardClick}
                 />

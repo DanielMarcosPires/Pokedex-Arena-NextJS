@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { getMoveTerrainEffect } from "@/game/battle/simulator/moveTerrain";
 import { learningMethodLabel, type MoveLearningSource } from "@/game/pokemon/moveLearningMethods";
 import {
     formatMeta,
@@ -53,7 +54,7 @@ export const MoveCard = React.memo(function MoveCard({
     onToggle: (id: string) => void;
 }) {
     const theme = getMoveTheme(move);
-    const terrainText = move.terrainEffect.trim();
+    const terrainText = getMoveTerrainEffect(move.name, generation ?? 9)?.label ?? "";
     const descriptionText = move.description.trim();
     const checkedRingClass = isChecked ? "ring-1 ring-sky-400/90" : "";
 

@@ -30,7 +30,7 @@ export interface PokemonMoveOption
     description: string;
 }
 
-export type GroupByMode = "elementType" | "moveType" | "priority" | "terrain";
+export type GroupByMode = "elementType" | "moveType" | "priority";
 
 export interface MoveGroup {
     key: string;
@@ -55,21 +55,10 @@ const PRIORITY_BY_SLUG: Record<string, number> = {
     "trick-room": -7,
 };
 
-const TERRAIN_BY_SLUG: Record<string, string> = {
-    earthquake: "Terreno Sísmico / Rachaduras no Campo",
-    magnitude: "Terreno Sísmico / Tremor de Campo",
-    surf: "Campo Alagado / Ondas na Arena",
-    "electric-terrain": "Terreno Elétrico",
-    "grassy-terrain": "Terreno de Grama",
-    "misty-terrain": "Terreno de Névoa",
-    "psychic-terrain": "Terreno Psíquico",
-};
-
 export const GROUP_OPTIONS: Array<{ id: GroupByMode; label: string }> = [
     { id: "elementType", label: "Elemento" },
     { id: "moveType", label: "Categoria" },
     { id: "priority", label: "Prioridade" },
-    { id: "terrain", label: "Terreno" },
 ];
 
 const EMPTY_MOVE_OPTION: PokemonMoveOption = {
@@ -183,22 +172,6 @@ function resolvePriority(slug: string, rawPrio: unknown): number {
     return 0;
 }
 
-function resolveTerrainEffect(slug: string, description: string, rawTerrain: unknown): string {
-    const fromInput = readStr(rawTerrain);
-    if (fromInput.length > 0) return fromInput;
-    if (Object.prototype.hasOwnProperty.call(TERRAIN_BY_SLUG, slug)) {
-        return TERRAIN_BY_SLUG[slug];
-    }
-    if (
-        slug.includes("terrain") ||
-        slug.includes("quake") ||
-        /terrain|terreno|campo|arena/i.test(description)
-    ) {
-        return "Altera / Interage com o Terreno";
-    }
-    return "";
-}
-
 function readRawMoveList(pokemon: SelectablePokemon): unknown[] {
     const anyPoke = pokemon as unknown as Record<string, unknown>;
     if (Array.isArray(anyPoke.moves)) {
@@ -232,7 +205,6 @@ export function extractAvailableMoves(pokemon: SelectablePokemon): PokemonMoveOp
                 name: cleanName,
                 type: "normal",
                 priority: resolvePriority(slug, 0),
-                terrainEffect: resolveTerrainEffect(slug, "", ""),
             });
             continue;
         }
@@ -276,7 +248,7 @@ export function extractAvailableMoves(pokemon: SelectablePokemon): PokemonMoveOp
             accuracy: typeof rawAcc === "number" && Number.isFinite(rawAcc) ? rawAcc : 100,
             category: rawCategory.length > 0 ? rawCategory : "status",
             priority: resolvePriority(slug, rawPrio),
-            terrainEffect: resolveTerrainEffect(slug, description, rawTerrain),
+            terrainEffect: readStr(rawTerrain),
             description,
         });
     }
@@ -436,13 +408,6 @@ export function buildGroups(moves: PokemonMoveOption[], mode: GroupByMode): Move
                         ? `Prioridade Negativa (${p})`
                         : "Prioridade Normal (0)";
             addToGroup(`prio-${p}`, title, move);
-        } else {
-            const hasTerrain = move.terrainEffect.trim().length > 0;
-            addToGroup(
-                hasTerrain ? "terrain-yes" : "terrain-no",
-                hasTerrain ? "Altera / Interage com Terreno" : "Sem Efeito de Terreno",
-                move
-            );
         }
     }
 

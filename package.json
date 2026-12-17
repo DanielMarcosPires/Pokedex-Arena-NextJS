@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "generate:machine-learning-data": "node scripts/generate-machine-learning-data.mjs",
-    "test": "node --experimental-strip-types --test tests/battle-requests.test.ts tests/pokemon-pool.test.ts tests/showdown-integration.test.ts tests/battle-session.test.ts tests/move-learning-methods.test.ts",
+    "test": "node --experimental-strip-types --test tests/battle-requests.test.ts tests/pokemon-pool.test.ts tests/showdown-integration.test.ts tests/battle-session.test.ts tests/move-learning-methods.test.ts tests/move-terrain.test.ts",
     "test:integration": "node --experimental-strip-types --test tests/showdown-integration.test.ts tests/battle-session.test.ts"
   },
   "dependencies": {
