@@ -106,12 +106,12 @@ export function getBattleMoveForGeneration(
     const rawBoosts = data.boosts;
     const selfBoosts = rawBoosts
         ? Object.entries(rawBoosts)
-              .filter(([, stages]) => typeof stages === "number" && stages > 0)
-              .map(([stat, stages]) => ({
-                  stat: stat as BattleMove["selfBoost"]["stat"],
-                  stages: stages as number,
-                  chance: 100,
-              }))
+            .filter(([, stages]) => typeof stages === "number" && stages > 0)
+            .map(([stat, stages]) => ({
+                stat: stat as BattleMove["selfBoost"]["stat"],
+                stages: stages as number,
+                chance: 100,
+            }))
         : [];
 
     const firstSelfBoost = selfBoosts[0] ?? {
@@ -121,12 +121,12 @@ export function getBattleMoveForGeneration(
 
     const targetDebuffs = rawBoosts
         ? Object.entries(rawBoosts)
-              .filter(([, stages]) => typeof stages === "number" && stages < 0)
-              .map(([stat, stages]) => ({
-                  stat: stat as BattleMove["targetDebuff"]["stat"],
-                  stages: Math.abs(stages as number),
-                  chance: 100,
-              }))
+            .filter(([, stages]) => typeof stages === "number" && stages < 0)
+            .map(([stat, stages]) => ({
+                stat: stat as BattleMove["targetDebuff"]["stat"],
+                stages: Math.abs(stages as number),
+                chance: 100,
+            }))
         : [];
 
     const firstTargetDebuff = targetDebuffs[0] ?? {
@@ -140,16 +140,16 @@ export function getBattleMoveForGeneration(
         rawStatus === "psn"
             ? "poison"
             : rawStatus === "tox"
-              ? "bad-poison"
-              : rawStatus === "slp"
-                ? "sleep"
-                : rawStatus === "brn"
-                  ? "burn"
-                  : rawStatus === "par"
-                    ? "paralysis"
-                    : rawStatus === "frz"
-                      ? "freeze"
-                      : "poison"
+                ? "bad-poison"
+                : rawStatus === "slp"
+                    ? "sleep"
+                    : rawStatus === "brn"
+                        ? "burn"
+                        : rawStatus === "par"
+                            ? "paralysis"
+                            : rawStatus === "frz"
+                                ? "freeze"
+                                : "poison"
     ) as BattleMove["statusEffect"]["status"];
 
     const statusChance =
@@ -163,36 +163,36 @@ export function getBattleMoveForGeneration(
         Array.isArray(data.multihit) && typeof data.multihit[0] === "number"
             ? data.multihit[0]
             : typeof data.multihit === "number"
-              ? data.multihit
-              : 1;
+                ? data.multihit
+                : 1;
 
     const maxHits =
         Array.isArray(data.multihit) && typeof data.multihit[1] === "number"
             ? data.multihit[1]
             : typeof data.multihit === "number"
-              ? data.multihit
-              : 1;
+                ? data.multihit
+                : 1;
 
     const drainRatio =
         typeof data.drain === "number"
             ? data.drain
             : Array.isArray(data.drain) && typeof data.drain[0] === "number" && typeof data.drain[1] === "number" && data.drain[1] > 0
-              ? data.drain[0] / data.drain[1]
-              : 0;
+                ? data.drain[0] / data.drain[1]
+                : 0;
 
     const recoilRatio =
         typeof data.recoil === "number"
             ? data.recoil
             : Array.isArray(data.recoil) && typeof data.recoil[0] === "number" && typeof data.recoil[1] === "number" && data.recoil[1] > 0
-              ? data.recoil[0] / data.recoil[1]
-              : 0;
+                ? data.recoil[0] / data.recoil[1]
+                : 0;
 
     const healRatio =
         typeof data.heal === "number"
             ? data.heal
             : Array.isArray(data.heal) && typeof data.heal[0] === "number" && typeof data.heal[1] === "number" && data.heal[1] > 0
-              ? data.heal[0] / data.heal[1]
-              : 0;
+                ? data.heal[0] / data.heal[1]
+                : 0;
 
     return {
         id: data.id,
@@ -285,10 +285,41 @@ export async function filterLearnableMovesForGeneration(
     }
 
     const allowed = await learnsetMoves;
-    return moves.filter(({ id, name }) => {
+
+    const filteredMoves = moves.filter(({ id, name }) => {
         const moveId = toMoveId(id || name);
         if (!moveId) return false;
+
         const move = dex.moves.get(moveId);
-        return move.exists && move.gen <= generation && allowed.has(moveId);
+
+        return move.exists &&
+            move.gen <= generation &&
+            allowed.has(moveId);
     });
+
+    console.group(`[Move Filter] ${speciesName}`);
+
+    console.log("Geração:", generation);
+    console.log("Quantidade original:", moves.length);
+    console.log("Quantidade final:", filteredMoves.length);
+
+    console.table(
+        moves.map(({ id, name }) => {
+            const moveId = toMoveId(id || name);
+            const move = dex.moves.get(moveId);
+
+            return {
+                golpe: name,
+                existe: move.exists,
+                geração: move.gen,
+                aprendível: allowed.has(moveId),
+                nãoPadrão: move.isNonstandard,
+                aprovado: filteredMoves.some(m => m.id === id)
+            };
+        })
+    );
+
+    console.groupEnd();
+
+    return filteredMoves;
 }

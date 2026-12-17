@@ -56,9 +56,26 @@ async function resolveSideParty(
 
     for (let idx = 0; idx < team.length; idx += 1) {
         const poke = team[idx];
+
         const baseCombatant = await toBattleCombatant(poke, side);
+
         const chosenMoves = getMovesForSlot(movesBySlot, idx);
-        resolved.push(applyChosenMovesToCombatant(baseCombatant, chosenMoves));
+
+        const finalCombatant = applyChosenMovesToCombatant(
+            baseCombatant,
+            chosenMoves
+        );
+
+        console.group(`[Battle Debug] ${side} - ${poke.name}`);
+
+        console.log("1. Golpes originais:", poke.moves);
+        console.log("2. Golpes convertidos:", baseCombatant.moves);
+        console.log("3. Golpes escolhidos:", chosenMoves);
+        console.log("4. Golpes finais:", finalCombatant.moves);
+
+        console.groupEnd();
+
+        resolved.push(finalCombatant);
     }
 
     return resolved;
