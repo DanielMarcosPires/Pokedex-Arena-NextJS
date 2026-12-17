@@ -294,32 +294,9 @@ export async function filterLearnableMovesForGeneration(
 
         return move.exists &&
             move.gen <= generation &&
+            !move.isNonstandard &&
             allowed.has(moveId);
     });
-
-    console.group(`[Move Filter] ${speciesName}`);
-
-    console.log("Geração:", generation);
-    console.log("Quantidade original:", moves.length);
-    console.log("Quantidade final:", filteredMoves.length);
-
-    console.table(
-        moves.map(({ id, name }) => {
-            const moveId = toMoveId(id || name);
-            const move = dex.moves.get(moveId);
-
-            return {
-                golpe: name,
-                existe: move.exists,
-                geração: move.gen,
-                aprendível: allowed.has(moveId),
-                nãoPadrão: move.isNonstandard,
-                aprovado: filteredMoves.some(m => m.id === id)
-            };
-        })
-    );
-
-    console.groupEnd();
 
     return filteredMoves;
 }
