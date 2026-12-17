@@ -21,7 +21,16 @@ import {
     type GroupByMode,
     type PokemonMoveOption,
 } from "./typescript/pokemonModalHelpers";
-import { PokemonStats } from "@/game/pokemon/Pokemon";
+import type { PokemonStats } from "@/game/pokemon/Pokemon";
+import {
+    buildMoveLearningIndex,
+    filterMoveCatalog,
+    getMoveLearningSources,
+    LEARNING_METHOD_OPTIONS,
+    type LearningMethod,
+    type LearningMethodFilter,
+    type MoveLearningSource,
+} from "@/game/pokemon/moveLearningMethods";
 
 export type { PokemonMoveOption } from "./typescript/pokemonModalHelpers";
 export { extractAvailableMoves } from "./typescript/pokemonModalHelpers";
@@ -473,8 +482,14 @@ function MoveCatalogSection({
     groupedMoves,
     groupBy,
     search,
+    learningFilter,
+    learningIndex,
+    learningCounts,
+    totalMoves,
+    generation,
     selectedSet,
     onSelectGroup,
+    onSelectLearningFilter,
     onSearchChange,
     onToggleMove,
 }: {
@@ -482,28 +497,70 @@ function MoveCatalogSection({
     groupedMoves: ReturnType<typeof buildGroups>;
     groupBy: GroupByMode;
     search: string;
+    learningFilter: LearningMethodFilter;
+    learningIndex: ReadonlyMap<string, readonly MoveLearningSource[]>;
+    learningCounts: ReadonlyMap<LearningMethod, number>;
+    totalMoves: number;
+    generation: number;
     selectedSet: Set<string>;
     onSelectGroup: (mode: GroupByMode) => void;
+    onSelectLearningFilter: (method: LearningMethodFilter) => void;
     onSearchChange: (value: string) => void;
     onToggleMove: (id: string) => void;
 }) {
     if (!hasAnyMoves) {
         return (
             <p className="rounded-lg border border-slate-800 bg-slate-950/50 p-3.5 text-sm text-slate-400">
-                Nenhum golpe listado neste objeto Pokémon; os golpes padrão da conversão serão usados.
+                Nenhum golpe disponível nesta geração.
             </p>
         );
     }
 
     return (
         <section aria-label="Lista de golpes disponíveis">
-            <div className="mb-4 space-y-2.5">
+            <div className="mb-4 space-y-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="flex min-w-0 flex-col gap-1.5 text-sm font-semibold text-slate-300">
+                        Método de aprendizado
+                        <select
+                            value={learningFilter}
+                            onChange={(event) => onSelectLearningFilter(event.target.value as LearningMethodFilter)}
+                            className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3.5 py-2.5 text-sm font-normal text-white outline-none focus:border-sky-400"
+                        >
+                            <option value="all">Todos ({totalMoves})</option>
+                            {LEARNING_METHOD_OPTIONS.map(({ id, label }) => {
+                                const count = learningCounts.get(id) ?? 0;
+                                return (
+                                    <option key={id} value={id} disabled={count === 0 && learningFilter !== id}>
+                                        {label} ({count})
+                                    </option>
+                                );
+                            })}
+                        </select>
+                    </label>
+                    <label className="flex min-w-0 flex-col gap-1.5 text-sm font-semibold text-slate-300">
+                        Pesquisar golpe
+                        <input
+                            type="search"
+                            value={search}
+                            onChange={(event) => onSearchChange(event.target.value)}
+                            placeholder="Nome do golpe..."
+                            className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3.5 py-2.5 text-sm font-normal text-white placeholder-slate-400 outline-none focus:border-sky-400"
+                        />
+                    </label>
+                </div>
+                <p className="text-xs text-slate-400">
+                    Métodos registrados até a geração {generation}. Um golpe pode ter vários métodos.
+                    A marca G seguida de um número indica o último registro em uma geração anterior.
+                </p>
+                <p className="text-sm font-semibold text-slate-300">Agrupar por</p>
                 <nav aria-label="Agrupar golpes por" className="flex flex-wrap gap-2">
                     {GROUP_OPTIONS.map((opt) => (
                         <button
                             key={opt.id}
                             type="button"
                             onClick={() => onSelectGroup(opt.id)}
+                            aria-pressed={groupBy === opt.id}
                             className={`rounded-lg border px-3.5 py-2 text-sm font-semibold transition-colors ${
                                 groupBy === opt.id
                                     ? "border-sky-400 bg-sky-500/20 text-sky-200"
@@ -514,34 +571,22 @@ function MoveCatalogSection({
                         </button>
                     ))}
                 </nav>
-
-                <div className="flex items-center gap-2">
-                    <input
-                        type="text"
-                        value={search}
-                        onChange={(e) => onSearchChange(e.target.value)}
-                        placeholder="Pesquisar golpe pelo nome..."
-                        aria-label="Pesquisar golpe pelo nome"
-                        className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-400 outline-none transition-colors focus:border-sky-400"
-                    />
-                    {search.trim().length > 0 ? (
-                        <button
-                            type="button"
-                            onClick={() => onSearchChange("")}
-                            className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-300 transition-colors hover:bg-slate-700"
-                        >
-                            Limpar
-                        </button>
-                    ) : (
-                        <></>
-                    )}
-                </div>
             </div>
 
             {groupedMoves.length === 0 ? (
-                <p className="rounded-lg border border-slate-800 bg-slate-950/50 p-3.5 text-sm text-slate-400">
-                    Nenhum golpe encontrado para &ldquo;{search}&rdquo;.
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3.5 text-sm text-slate-400">
+                    <span>Nenhum golpe encontrado com os filtros atuais.</span>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            onSearchChange("");
+                            onSelectLearningFilter("all");
+                        }}
+                        className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-semibold text-slate-300 hover:bg-slate-700"
+                    >
+                        Limpar filtros
+                    </button>
+                </div>
             ) : (
                 <div className="space-y-5">
                     {groupedMoves.map((group) => (
@@ -563,6 +608,8 @@ function MoveCatalogSection({
                                         <MoveCard
                                             key={move.id}
                                             move={move}
+                                            learningSources={getMoveLearningSources(learningIndex, move.name)}
+                                            generation={generation}
                                             isChecked={checked}
                                             disabled={false}
                                             onToggle={onToggleMove}
@@ -600,6 +647,7 @@ function PokemonMoveEditor({
     const [slotIds, setSlotIds] = useState<string[]>(buildEmptySlots);
     const [search, setSearch] = useState("");
     const [groupBy, setGroupBy] = useState<GroupByMode>("elementType");
+    const [learningFilter, setLearningFilter] = useState<LearningMethodFilter>("all");
     const [pendingMove, setPendingMove] = useState<PokemonMoveOption>(EMPTY_MOVE_SLOT);
     const [movesError, setMovesError] = useState("");
     const [movesLoading, setMovesLoading] = useState(true);
@@ -677,18 +725,25 @@ function PokemonMoveEditor({
         return map;
     }, [movesList]);
 
-    const grouped = useMemo(() => {
-        const q = search.trim().toLowerCase();
-        const filtered =
-            q.length > 0
-                ? movesList.filter(
-                      (m) =>
-                          m.name.toLowerCase().includes(q) ||
-                          m.id.toLowerCase().includes(q)
-                  )
-                : movesList;
-        return buildGroups(filtered, groupBy);
-    }, [movesList, search, groupBy]);
+    const learningIndex = useMemo(
+        () => buildMoveLearningIndex(safePokemon.moves ?? [], generation),
+        [safePokemon, generation]
+    );
+
+    const learningCounts = useMemo(() => {
+        const counts = new Map<LearningMethod, number>();
+        for (const move of movesList) {
+            for (const source of getMoveLearningSources(learningIndex, move.name)) {
+                counts.set(source.method, (counts.get(source.method) ?? 0) + 1);
+            }
+        }
+        return counts;
+    }, [movesList, learningIndex]);
+
+    const grouped = useMemo(
+        () => buildGroups(filterMoveCatalog(movesList, learningIndex, learningFilter, search), groupBy),
+        [movesList, learningIndex, learningFilter, search, groupBy]
+    );
 
     const selectedSet = useMemo(() => {
         const set = new Set<string>();
@@ -904,8 +959,14 @@ function PokemonMoveEditor({
                     groupedMoves={grouped}
                     groupBy={groupBy}
                     search={search}
+                    learningFilter={learningFilter}
+                    learningIndex={learningIndex}
+                    learningCounts={learningCounts}
+                    totalMoves={movesList.length}
+                    generation={generation}
                     selectedSet={selectedSet}
                     onSelectGroup={setGroupBy}
+                    onSelectLearningFilter={setLearningFilter}
                     onSearchChange={setSearch}
                     onToggleMove={handleMoveCardClick}
                 />

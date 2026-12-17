@@ -1,4 +1,5 @@
-import { PokemonSprites } from "@/components/game/team-builder/PartySlotsPreview";
+import type { PokemonSprites } from "@/components/game/team-builder/PartySlotsPreview";
+import { classifyMoveLearningSources, type MoveLearningSource } from "./moveLearningMethods.ts";
 
 export interface PokemonStats {
   hp: number;
@@ -47,6 +48,7 @@ export interface PokemonMoveSummary {
   name: string;
   levelLearnedAt: number;
   learnMethod: string;
+  learningSources?: MoveLearningSource[];
 }
 
 export type Sprites = {
@@ -165,6 +167,7 @@ function normalizeMoves(moves: PokeApiMoveItem[]): PokemonMoveSummary[] {
       name: item.move.name,
       levelLearnedAt,
       learnMethod,
+      learningSources: classifyMoveLearningSources(item.move.name, details),
     });
   }
 

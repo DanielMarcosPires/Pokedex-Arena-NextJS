@@ -66,10 +66,10 @@ const TERRAIN_BY_SLUG: Record<string, string> = {
 };
 
 export const GROUP_OPTIONS: Array<{ id: GroupByMode; label: string }> = [
-    { id: "elementType", label: "Tipos do Elemento" },
-    { id: "moveType", label: "Tipo do Golpe" },
-    { id: "priority", label: "Níveis de Prioridade" },
-    { id: "terrain", label: "Terreno que Muda o Jogo" },
+    { id: "elementType", label: "Elemento" },
+    { id: "moveType", label: "Categoria" },
+    { id: "priority", label: "Prioridade" },
+    { id: "terrain", label: "Terreno" },
 ];
 
 const EMPTY_MOVE_OPTION: PokemonMoveOption = {
